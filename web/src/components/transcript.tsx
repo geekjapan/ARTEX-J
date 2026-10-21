@@ -178,23 +178,11 @@ function toolInputText(tool: string, raw: string): string {
   return raw;
 }
 
-// InterceptCard renders an inline intercept_request approval card. The pending_id
-// is extracted from the summary (format: "도구 X 승인 요청 (#N)") so buttons are
-// available immediately without waiting for the detail load.
 function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
   const t = useTranslations("transcript");
-  // extract pending_id from summary: "도구 Bash 승인 요청 (#42)"
-  const pendingId = React.useMemo(() => {
-    const m = /\(#(\d+)\)/.exec(step.summary);
-    return m ? parseInt(m[1], 10) : null;
-  }, [step.summary]);
-
-  const toolName = React.useMemo(() => {
-    const m = /도구\s+(\S+)\s+승인/.exec(step.summary);
-    return m ? m[1] : step.summary;
-  }, [step.summary]);
-
-  const [detail, setDetail] = React.useState<Record<string, unknown> | null>(null);
+  const [detail, setDetail] = React.useState<{ pending_id: number; tool: string; input?: unknown } | null>(null);
+  const pendingId = detail?.pending_id ?? null;
+  const toolName = detail?.tool ?? step.tool ?? step.summary;
   const [decided, setDecided] = React.useState<"allowed" | "denied" | "timeout" | null>(null);
   const [deciding, setDeciding] = React.useState(false);
   const [expanded, setExpanded] = React.useState(false);
@@ -205,26 +193,43 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
   // Load persisted detail JSON + check the real current status from the backend
   // so that a page refresh shows the already-decided state instead of re-offering buttons.
   React.useEffect(() => {
+    void retry;
     let live = true;
+    setDetail(null);
+    setStatusError("");
     getDetail(step.seq)
       .then((raw) => {
-        if (!live || !raw) return;
-        try {
-          setDetail(JSON.parse(raw));
-        } catch {
-          /* ignore */
+        if (!live) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          !("pending_id" in parsed) ||
+          !("tool" in parsed) ||
+          typeof parsed.pending_id !== "number" ||
+          !Number.isSafeInteger(parsed.pending_id) ||
+          parsed.pending_id <= 0 ||
+          typeof parsed.tool !== "string"
+        ) {
+          throw new Error(t("approval.loadError"));
         }
+        setDetail({
+          pending_id: parsed.pending_id,
+          tool: parsed.tool,
+          input: "input" in parsed ? parsed.input : undefined,
+        });
       })
-      .catch(() => {
-        /* ignore */
+      .catch((error: unknown) => {
+        if (live) setStatusError(error instanceof Error ? error.message : t("approval.loadError"));
       });
     return () => {
       live = false;
     };
-  }, [step.seq, getDetail]);
+  }, [step.seq, getDetail, retry, t]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same approval after a failed request.
   React.useEffect(() => {
+    void retry;
+
     if (!pendingId) return;
     let live = true;
     api
@@ -241,7 +246,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
     return () => {
       live = false;
     };
-  }, [pendingId, retry]);
+  }, [pendingId, retry, t]);
 
   async function decide(decision: "allowed" | "denied") {
     if (step.inherited || !pendingId || deciding) return;
@@ -323,6 +328,14 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
           </div>
         )}
       </div>
+      {!pendingId && statusError ? (
+        <div className="flex items-center gap-2 p-3" role="alert">
+          <span>{statusError}</span>
+          <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
+            {t("approval.retry")}
+          </Button>
+        </div>
+      ) : null}
       {pendingId ? (
         <Collapsible open={expanded} onOpenChange={setExpanded} className="mt-2 min-w-0">
           <CollapsibleTrigger asChild>

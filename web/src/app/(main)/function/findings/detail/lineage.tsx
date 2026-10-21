@@ -8,9 +8,7 @@ import { ExplorationGraph } from "@/components/exploration-graph";
 import { api } from "@/lib/api";
 import type { Edge, TaskNode } from "@/lib/types";
 
-// FindingLineageView renders the exploration sub-graph from the task's initial
-// node down to this finding's node — the same 攻击链路图 canvas as the task graph,
-// scoped to just this finding's lineage.
+
 export function FindingLineageView({ findingId }: { findingId: string }) {
   const t = useTranslations("explorationGraph");
   const [nodes, setNodes] = React.useState<TaskNode[]>([]);
@@ -27,7 +25,7 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
         setEdges(g.edges ?? []);
       })
       .catch(() => {
-        /* 조회 실패는 무시한다 (finally 에서 로딩 상태 해제) */
+        /* Ignore loading errors; finally clears the loading state. */
       })
       .finally(() => {
         if (alive) setLoaded(true);

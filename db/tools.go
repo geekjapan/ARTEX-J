@@ -16,9 +16,9 @@ type Tool struct {
 	Schema      json.RawMessage `json:"schema"`
 	Agents      []string        `json:"agents"`
 	Enabled     bool            `json:"enabled"`
-	Kind        string          `json:"kind"`     // builtin | command | script | http
-	Exec        json.RawMessage `json:"exec"`     // 自定义工具执行规格(kind!=builtin)
-	Deferred    bool            `json:"deferred"` // schema 延迟(走 SearchExtraTools/ExecuteExtraTool)
+	Kind        string          `json:"kind"` // builtin | command | script | http
+	Exec        json.RawMessage `json:"exec"`
+	Deferred    bool            `json:"deferred"` // Deferred schema loading through SearchExtraTools/ExecuteExtraTool.
 	Calls       int             `json:"calls"`    // runtime ledger aggregate; not stored in tools
 }
 

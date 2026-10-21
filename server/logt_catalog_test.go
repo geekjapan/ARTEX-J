@@ -9,16 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"unicode"
 
 	"github.com/Autumn-27/artex/config"
 )
 
-// TestLogTTemplatesHaveTranslations pins that every logT("…") template in this
-// package has an en/ja entry in config's log catalog. config.T falls back to
-// the Korean source on a miss, so a key that drifts by one character (spacing,
-// an escaped quote) would otherwise ship Korean console logs to non-Korean
-// operators without any test noticing.
 func TestLogTTemplatesHaveTranslations(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -42,26 +36,32 @@ func TestLogTTemplatesHaveTranslations(t *testing.T) {
 			if id, ok := call.Fun.(*ast.Ident); !ok || id.Name != "logT" {
 				return true
 			}
-			// A plain literal is the template itself. A computed argument (e.g. a
-			// map lookup) is checked through every Hangul literal it contains.
+
 			found := 0
+			mapKeys := map[token.Pos]bool{}
+			ast.Inspect(call.Args[0], func(n ast.Node) bool {
+				if pair, ok := n.(*ast.KeyValueExpr); ok {
+					mapKeys[pair.Key.Pos()] = true
+				}
+				return true
+			})
 			ast.Inspect(call.Args[0], func(n ast.Node) bool {
 				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
+				if !ok || lit.Kind != token.STRING || mapKeys[lit.Pos()] {
 					return true
 				}
 				s, err := strconv.Unquote(lit.Value)
 				if err != nil {
 					t.Fatalf("%s: %v", fset.Position(lit.Pos()), err)
 				}
-				if strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Hangul, r) }) >= 0 {
+				if s != "" {
 					keys = append(keys, s)
 					found++
 				}
 				return true
 			})
 			if found == 0 {
-				t.Errorf("%s: no Korean template literal found in logT argument", fset.Position(call.Pos()))
+				t.Errorf("%s: no English template literal found in logT argument", fset.Position(call.Pos()))
 			}
 			return true
 		})
@@ -69,7 +69,7 @@ func TestLogTTemplatesHaveTranslations(t *testing.T) {
 	if len(keys) == 0 {
 		t.Fatal("found no logT call sites; the scan is broken")
 	}
-	for _, lang := range []string{"en", "ja"} {
+	for _, lang := range []string{"ja"} {
 		t.Setenv("ARTEX_LANG", lang)
 		for _, k := range keys {
 			if config.T(k) == k {
@@ -79,24 +79,18 @@ func TestLogTTemplatesHaveTranslations(t *testing.T) {
 	}
 }
 
-// TestErrCatalogFormatVerbsMatch pins that translated API error templates keep the
-// Korean template's format verbs in order; trMsg wraps the template before
-// fmt.Sprintf/Errorf fill it, so a mismatch would garble the response.
 func TestErrCatalogFormatVerbsMatch(t *testing.T) {
 	verbs := regexp.MustCompile(`%[-+# 0-9.]*[a-zA-Z%]`)
-	for ko, tr := range errCatalog {
-		want := strings.Join(verbs.FindAllString(ko, -1), " ")
+	for source, tr := range errCatalog {
+		want := strings.Join(verbs.FindAllString(source, -1), " ")
 		for lang, v := range tr {
 			if got := strings.Join(verbs.FindAllString(v, -1), " "); got != want {
-				t.Errorf("errCatalog[%q][%s] verbs = %q, want %q", ko, lang, got, want)
+				t.Errorf("errCatalog[%q][%s] verbs = %q, want %q", source, lang, got, want)
 			}
 		}
 	}
 }
 
-// TestAuthErrorsTranslated pins that every authErr* message the auth endpoints
-// return has an en/ja translation, so a non-Korean user who fails a login or
-// the first-run setup sees the error in the chosen language.
 func TestAuthErrorsTranslated(t *testing.T) {
 	t.Cleanup(func() { config.CurrentLanguage = nil })
 	fset := token.NewFileSet()
@@ -126,7 +120,7 @@ func TestAuthErrorsTranslated(t *testing.T) {
 	if len(msgs) == 0 {
 		t.Fatal("found no authErr constants; the scan is broken")
 	}
-	for _, lang := range []string{"en", "ja"} {
+	for _, lang := range []string{"ja"} {
 		config.CurrentLanguage = func() string { return lang }
 		for _, m := range msgs {
 			if trMsg(m) == m {

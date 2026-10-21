@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -40,10 +41,6 @@ func callInsertAssets(t *testing.T, ts *ToolSet, payload any) map[string]any {
 	return out
 }
 
-// =====================================================================
-// TestInsertAssetsSubdomainSideEffects
-// 子域名插入 → 自动创建 root_domain + IP 资产，IP 绑定域名
-// =====================================================================
 func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -109,10 +106,6 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsMultiIPSubdomain
-// 多个 IP 的子域名：所有 IP 都应存入 record_value[]，各自创建 IP 资产
-// =====================================================================
 func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -157,10 +150,6 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsHTTPServiceTechnologies
-// HTTP 服务插入：technologies 存储并可读回；IP 存在时域名和端口写入 IP 资产
-// =====================================================================
 func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -240,10 +229,6 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsOtherService
-// 非 HTTP 服务：c_segment 自动生成，IP 资产含 open_ports 和 bound_domains
-// =====================================================================
 func TestInsertAssetsOtherService(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -301,10 +286,6 @@ func TestInsertAssetsOtherService(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsMixedBatch
-// 混合批量插入：一次调用插入多种类型
-// =====================================================================
 func TestInsertAssetsMixedBatch(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -359,10 +340,6 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsDedup
-// 幂等写入：同一资产插入两次，返回相同 ID
-// =====================================================================
 func TestInsertAssetsDedup(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -396,11 +373,6 @@ func TestInsertAssetsDedup(t *testing.T) {
 	}
 }
 
-// =====================================================================
-// TestInsertAssetsRejectsHostnameIPPerItem
-// 一批里混入 ip 填了主机名的一条 → 只有那条失败，其余照常入库，
-// 且错误里带得上 index 和改正方法，Agent 下一轮能自己修好。
-// =====================================================================
 func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -446,5 +418,25 @@ func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	}
 	if stored != 0 {
 		t.Fatalf("rejected hostname still stored in assets.ip (%d rows)", stored)
+	}
+}
+
+func TestInsertAssetsRejectsUnavailableRules(t *testing.T) {
+	conn, err := sql.Open("pgx", "postgres://unused/unused")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store := &db.DB{DB: conn}
+	tools := NewToolSet(nil, "")
+	tools.SetAssetStore(store.Assets(), store.Companies())
+	result, err := tools.insertAssets().Call(context.Background(), json.RawMessage(`{"assets":[{"type":"ip","ip":"203.0.113.1"}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError || !strings.Contains(result.Flatten(), "cannot load asset intercept rules") {
+		t.Fatalf("expected unavailable rules to block insertion: %+v", result)
 	}
 }

@@ -5,96 +5,73 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/Autumn-27/artex/config"
 )
 
-// hasHangul reports whether s contains any Hangul syllable.
-func hasHangul(s string) bool {
-	for _, r := range s {
-		if r >= 0xAC00 && r <= 0xD7A3 {
-			return true
-		}
-	}
-	return false
-}
-
-// hasHan reports whether s contains any CJK Han ideograph.
-func hasHan(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.Han, r) {
-			return true
-		}
-	}
-	return false
-}
-
-// assertKorean fails if s lacks Hangul or still carries Han ideographs. Reverting
-// any localized message back to Chinese trips hasHan, so the test is not vacuous.
-func assertKorean(t *testing.T, label, s string) {
-	t.Helper()
-	if !hasHangul(s) {
-		t.Errorf("%s: 한글이 없습니다: %q", label, s)
-	}
-	if hasHan(s) {
-		t.Errorf("%s: 한자가 남아 있습니다: %q", label, s)
-	}
-}
-
-// TestInterceptMessagesLocalized pins the user-facing judge/approval messages to
-// Korean. These surface in the approval record reason, the activity stream, and
-// the 409 response for an already-decided request.
-func TestInterceptMessagesLocalized(t *testing.T) {
-	for _, c := range []struct{ name, s string }{
-		{"msgReviewContextIncomplete", msgReviewContextIncomplete},
-		{"msgModelApprovalFailed", msgModelApprovalFailed},
-		{"msgModelOutputUnparsable", msgModelOutputUnparsable},
-		{"reasonWorkCanceled", reasonWorkCanceled},
-		{"reasonWorkCanceledPreExec", reasonWorkCanceledPreExec},
-		{"reasonApprovalTimeout", reasonApprovalTimeout},
-		{"reasonManualDeny", reasonManualDeny},
-		{"reasonManualAllow", reasonManualAllow},
-		{"ErrAlreadyDecided", ErrAlreadyDecided.Error()},
+func TestInterceptMessagesUseEnglish(t *testing.T) {
+	for name, message := range map[string]string{
+		"review context":            msgReviewContextIncomplete,
+		"model failure":             msgModelApprovalFailed,
+		"model output":              msgModelOutputUnparsable,
+		"canceled":                  reasonWorkCanceled,
+		"canceled before execution": reasonWorkCanceledPreExec,
+		"timeout":                   reasonApprovalTimeout,
+		"manual deny":               reasonManualDeny,
+		"manual allow":              reasonManualAllow,
+		"already decided":           ErrAlreadyDecided.Error(),
 	} {
-		assertKorean(t, c.name, c.s)
+		if message == "" {
+			t.Errorf("%s is empty", name)
+		}
+		for _, r := range message {
+			if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hangul, r) {
+				t.Errorf("%s is not English: %q", name, message)
+				break
+			}
+		}
 	}
 }
 
-// TestJudgeActionLabelLocalized checks the three judge verdict labels are Korean
-// (허용 / 차단 / 확인 요청, per the glossary) and that an unknown action still
-// passes through untranslated.
 func TestJudgeActionLabelLocalized(t *testing.T) {
-	for _, action := range []string{"allow", "deny", "ask"} {
-		assertKorean(t, "judgeActionLabel("+action+")", judgeActionLabel(action))
-	}
-	if got := judgeActionLabel("weird"); got != "weird" {
-		t.Errorf("judgeActionLabel(weird) = %q, want passthrough", got)
+	previous := config.CurrentLanguage
+	t.Cleanup(func() { config.CurrentLanguage = previous })
+	t.Setenv("ARTEX_CONFIG", t.TempDir()+"/missing.json")
+	t.Setenv("ARTEX_LANG", "")
+	for _, tc := range []struct {
+		lang   string
+		labels []string
+	}{
+		{"", []string{"allow", "deny", "ask"}},
+		{"en", []string{"allow", "deny", "ask"}},
+		{"ja", []string{"許可", "ブロック", "確認"}},
+		{"unsupported", []string{"allow", "deny", "ask"}},
+	} {
+		config.CurrentLanguage = func() string { return tc.lang }
+		for index, action := range []string{"allow", "deny", "ask"} {
+			if got := judgeActionLabel(action); got != tc.labels[index] {
+				t.Errorf("%s/%s = %q, want %q", tc.lang, action, got, tc.labels[index])
+			}
+		}
+		if got := judgeActionLabel("weird"); got != "weird" {
+			t.Errorf("unknown action = %q", got)
+		}
 	}
 }
 
-// TestDefaultMessageLocalized checks the rule-derived deny/ask messages are Korean
-// and still embed the rule name, while allow stays empty.
 func TestDefaultMessageLocalized(t *testing.T) {
 	for _, action := range []string{"deny", "ask"} {
-		msg := defaultMessage(action, "R1")
-		assertKorean(t, "defaultMessage("+action+")", msg)
-		if !strings.Contains(msg, "R1") {
-			t.Errorf("defaultMessage(%s) dropped rule name: %q", action, msg)
+		if message := defaultMessage(action, "R1"); !strings.HasPrefix(message, "Intercept rule [R1]") {
+			t.Errorf("%s message = %q", action, message)
 		}
 	}
 	if got := defaultMessage("allow", "R1"); got != "" {
-		t.Errorf("defaultMessage(allow) = %q, want empty", got)
+		t.Errorf("allow message = %q", got)
 	}
 }
 
-// TestToolApprovalSummaryLocalized checks the activity summary is Korean and stays
-// parseable by transcript.tsx, which extracts the pending id via /\(#(\d+)\)/ and
-// the tool name via /도구\s+(\S+)\s+승인/.
 func TestToolApprovalSummaryLocalized(t *testing.T) {
-	s := fmt.Sprintf(msgToolApprovalRequestFmt, "Bash", 42)
-	assertKorean(t, "msgToolApprovalRequestFmt", s)
-	if !strings.Contains(s, "(#42)") {
-		t.Errorf("summary lost the (#N) marker (transcript.tsx pending_id regex): %q", s)
-	}
-	if !strings.Contains(s, "도구 Bash 승인") {
-		t.Errorf("summary lost the '도구 X 승인' shape (transcript.tsx toolName regex): %q", s)
+	if got := fmt.Sprintf(msgToolApprovalRequestFmt, "Bash", 42); got != "Tool Bash approval request (#42)" {
+		t.Errorf("approval summary = %q", got)
 	}
 }

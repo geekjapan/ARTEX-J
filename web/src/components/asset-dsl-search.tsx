@@ -8,10 +8,7 @@ import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-// ── DSL autocomplete ──────────────────────────────────────────────────────────
-// Shared by the global asset view (/function/assets) and the per-task 测试资产
-// search, so both search boxes behave and look identical. Field/operator/logic
-// descriptions are translation keys (namespace "assetSearch") resolved at render.
+
 
 const STR_OPS = [
   { op: "=", descKey: "op.fuzzy" },

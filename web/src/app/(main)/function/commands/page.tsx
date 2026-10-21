@@ -64,7 +64,6 @@ export default function CommandsPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(false);
 
-  // 도구별 호출 횟수. 팝업을 열 때만 가져온다(집계 질의가 한 번 더 들어가므로 페이지를 넘길 때마다 부담하지 않는다).
   const [statsOpen, setStatsOpen] = React.useState(false);
   const [stats, setStats] = React.useState<ToolStat[]>([]);
   const [statsLoading, setStatsLoading] = React.useState(false);
@@ -79,8 +78,12 @@ export default function CommandsPage() {
   }, [query]);
 
   // Reset page on filter change.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: every filter change intentionally resets pagination.
+
   React.useEffect(() => {
+    void queryQ;
+    void taskFilter;
+    void size;
+
     setPage(0);
   }, [queryQ, taskFilter, size]);
 
@@ -106,7 +109,6 @@ export default function CommandsPage() {
     };
   }, [page, size, queryQ, taskFilter]);
 
-  // 통계는 필터 조건을 따라가며, 표가 보여 주는 것과 같은 기록 묶음을 대상으로 한다(단 페이지는 나누지 않는다).
   React.useEffect(() => {
     if (!statsOpen) return;
     let alive = true;
@@ -277,7 +279,7 @@ export default function CommandsPage() {
         </Card>
       </div>
 
-      {/* 도구 호출 통계: 표와 같은 기록 묶음(같은 필터, 페이지 나눔 없음) */}
+      {/* Tool counts use the table's filters without pagination. */}
       <Dialog open={statsOpen} onOpenChange={setStatsOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

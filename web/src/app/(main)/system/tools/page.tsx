@@ -21,8 +21,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { Agent, Tool } from "@/lib/types";
 
-// Traffic tools are host tools gated by the global 流量捕获 switch: bindable, but
-// only usable when capture is on. Keep in sync with traffic.SeedToolMetas.
 const TRAFFIC_TOOL_KEYS = new Set(["traffic_search", "traffic_get"]);
 
 // paramRows flattens schema.properties into an ordered row list for editing.
@@ -39,7 +37,6 @@ type ParamRow = {
   parentKey?: string; // set when this is a sub-field of an array param's items
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toRows(schema: Record<string, any>): ParamRow[] {
   const props = (schema?.properties ?? {}) as Record<string, Record<string, unknown>>;
   const required = new Set<string>((schema?.required as string[]) ?? []);
@@ -57,9 +54,8 @@ function toRows(schema: Record<string, any>): ParamRow[] {
     });
     // Expand items.properties for array params so sub-fields are editable.
     if (type === "array") {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const itemProps = (p as any)?.items?.properties as Record<string, Record<string, unknown>> | undefined;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       const itemRequired = new Set<string>(((p as any)?.items?.required as string[]) ?? []);
       if (itemProps) {
         for (const [subName, subP] of Object.entries(itemProps)) {
@@ -95,14 +91,14 @@ function coerceDefault(type: string, raw: string): unknown {
 }
 
 // applyRows writes edited rows back into a deep-copied schema (structure untouched).
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 function applyRows(schema: Record<string, any>, rows: ParamRow[]): Record<string, any> {
   const next = structuredClone(schema ?? {});
   const props = (next.properties ?? {}) as Record<string, Record<string, unknown>>;
   for (const r of rows) {
     if (r.parentKey) {
       // Sub-field of an array param's items.properties
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       const parent = props[r.parentKey] as any;
       const subP = parent?.items?.properties?.[r.name] as Record<string, unknown> | undefined;
       if (!subP) continue;
@@ -141,7 +137,7 @@ function ToolEditor({
   onClose: () => void;
 }) {
   const t = useTranslations("toolsPage");
-  // traffic tools can't be bound/enabled until the global 流量捕获 switch is on.
+
   const trafficGated = TRAFFIC_TOOL_KEYS.has(tool.key) && !captureOn;
   const [description, setDescription] = React.useState(tool.description);
   const [bound, setBound] = React.useState<string[]>(tool.agents);
@@ -361,13 +357,13 @@ export default function ToolsPage() {
       .agents()
       .then(setAgents)
       .catch(() => {
-        /* 조회 실패는 무시하고 기본 상태를 유지한다 */
+        /* Keep the default state if loading fails. */
       });
     api
       .settings()
       .then((s) => setCaptureOn(!!s.traffic_capture))
       .catch(() => {
-        /* 조회 실패는 무시하고 기본 상태를 유지한다 */
+        /* Keep the default state if loading fails. */
       });
   }, [reload]);
 
@@ -510,8 +506,6 @@ export default function ToolsPage() {
     </div>
   );
 }
-
-// ---- 自定义工具编辑器 ----
 
 type ExecState = {
   command: string;

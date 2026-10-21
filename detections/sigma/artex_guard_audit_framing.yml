@@ -8,7 +8,6 @@ description: |
     host's application or audit logs strongly supports that ARTEX ran on that host. This is a
     host and forensic indicator, not a target-side signal.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-ko.md
     - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
     - https://github.com/jiwoochris/artex-global
 author: artex-global defense guide
@@ -20,7 +19,7 @@ logsource:
     category: application
 detection:
     keywords:
-        - '【ARTEX 平台管控·非目标防御】'
+        - '[ARTEX platform control - not target defense]'
     condition: keywords
 falsepositives:
     - Logs that quote this defense guide or the ARTEX source code for documentation purposes.

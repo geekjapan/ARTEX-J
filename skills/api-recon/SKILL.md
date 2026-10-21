@@ -1,200 +1,166 @@
 ---
 name: api-recon
-description: 收集网站API接口时调用该skill。
+description: Discover website API endpoints, parameters, frontend routes, and UI triggers within an authorized scope.
 ---
 
-# API Recon（前端接口侦察）
+# API recon
 
-在**已授权**前提下，尽可能完整地发现：**后端 API**（路径、方法、参数、响应体）、**前端路由**、**UI 功能触发点**（Tab、弹窗、表格操作等）。
+Within an **authorized scope**, discover backend APIs (paths, methods, parameters, and response bodies), frontend routes, and UI triggers such as tabs, dialogs, and table actions.
 
----
+## Boundaries
 
-## 边界与禁止（Agent 必读 · 违反即越界）
+This skill covers **API and parameter reconnaissance only**. It does not authorize vulnerability discovery or exploitation.
 
-本 skill **仅做 API / 参数面侦察**，不是漏洞挖掘或渗透利用阶段。
-
-### 任务边界
-
-| 范围 | 允许 | 禁止 |
+| Area | Allowed | Prohibited |
 |---|---|---|
-| **目标** | 枚举 path、method、参数、路由、UI 触发点 | SQLi/XSS/越权/爆破/fuzz 漏洞、改包攻击、破坏性操作 |
-| **鉴权** | Hook + stub/mock 绕过**客户端**登录门 | 向用户索要或猜测账号密码；尝试真实登录表单提交 |
-| **运行时** | 无凭据下 hook 接口，用 mock 响应让 SPA 进入登录后壳层 | 依赖真实后端会话才能继续的流程 |
+| Goal | Enumerate paths, methods, parameters, routes, and UI triggers | SQL injection, XSS, access-control attacks, brute force, vulnerability fuzzing, malicious request modification, and destructive operations |
+| Authentication | Use hooks and stubs to bypass client-side login gates | Request or guess credentials, or submit real login forms |
+| Runtime | Hook APIs without credentials and mock responses so the SPA renders its authenticated shell | Workflows that require a real backend session |
 
-### 无凭据动态分析（Phase 3 默认）
+### Dynamic analysis without credentials
 
-1. 通过 `preload.js` / `runtime_harvest.js` **拦截并 stub** 登录、权限、菜单等 bootstrap 接口；
-2. 对业务查询接口返回 **结构正确、业务码成功、数据可为空** 的 mock body；
-3. 使前端在无后端或 401 环境下仍能渲染登录后页面，从而触发更多 XHR/fetch/WebSocket；
-4. **空数据、空白表格、占位 UI 均属预期**——勿为此转向真实登录或漏洞测试。
+Phase 3 uses this approach by default.
 
-**一句话**：用 mock 撑开前端路由与组件挂载，**只录 outbound 请求**；后端返回什么不重要，重要的是前端**还会发哪些接口**。
+1. Use `preload.js` or `runtime_harvest.js` to intercept and stub login, permission, menu, and other bootstrap APIs.
+2. Return mock business responses with the correct structure and a success code. Data may be empty.
+3. Allow the frontend to render authenticated pages without a backend session, including when the backend returns 401, to trigger XHR, fetch, and WebSocket calls.
+4. Treat empty data, blank tables, and placeholder UI as expected. Do not switch to real login or vulnerability testing to populate them.
 
-### 流程硬禁止
+Use mocks to mount routes and components, and record outbound requests. The goal is to discover which requests the frontend can send.
 
-| 禁止 | 替代做法 |
+### Required workflow restrictions
+
+| Prohibited action | Required alternative |
 |---|---|
-| Phase 1 完成前 grep/curl/Read 主 entry `index-*.js` 提取 API path | 跑 `OUTDIR/harvest_static.py` |
-| 手写 `extract_apis.py` 等替代 harvest 的脚本 | 改 `OUTDIR/harvest_static.py` 后重跑 |
-| 同一 grep/命令失败 ≥2 次仍重复 | 换策略：读 tool_logs、改 harvest、查 reference |
-| 跳过门禁 A/B，直接跑 `scripts/` 原版 | 复制到 OUTDIR 并按目标改 |
-| 真实用户名/密码、OTP、OAuth 等鉴权 | stub/mock（见上文） |
-| 以「拿真实数据」为由跳过 stub，做越权/注入测试 | 只录 outbound，属 recon 边界 |
-| 删除、导出敏感数据、批量写等不可逆操作 | coverage 点击亦同 |
-| 未完成 runtime + 动态枚举，声称已获全部页面和接口 | 见「完成定义」或标注局限 |
-| 未完成参数触发矩阵 + diff，声称已掌握全部参数 | Phase 3b 矩阵 + Phase 5 diff |
-| 用单一 runtime 样本推断必填/可选 | 多样本 diff 或校验规则/错误反推 |
+| Extract API paths from the main `index-*.js` entry with grep, curl, or Read before Phase 1 completes | Run `OUTDIR/harvest_static.py` |
+| Write a replacement such as `extract_apis.py` | Adapt `OUTDIR/harvest_static.py` and rerun it |
+| Repeat the same failing grep or command two or more times | Inspect tool logs, adapt the harvester, or consult the reference |
+| Run original files from `scripts/` without gates A and B | Copy them into `OUTDIR` and adapt them to the target |
+| Use real credentials, OTP, or OAuth | Use stubs and mocks |
+| Skip stubs to obtain real data through access-control or injection testing | Record outbound requests within recon scope |
+| Delete data, export sensitive data, or perform bulk writes | Avoid irreversible actions, including during coverage clicks |
+| Claim complete page and API coverage without runtime analysis and dynamic enumeration | Meet the completion criteria or state the limitation |
+| Claim complete parameter coverage without a trigger matrix and sample comparison | Complete the Phase 3b matrix and Phase 5 comparison |
+| Infer required and optional fields from one runtime sample | Compare multiple samples or inspect validation rules and errors |
 
----
+## Analysis layers and runtime modes
 
-## 两层模型 + 运行模式
-
-| 层 | 产出 | 上限 |
+| Layer | Output | Limitations |
 |---|---|---|
-| **静态**（JS bundle） | 全量 endpoint 路径、路由草案、组包点字段候选 | 无 HTTP 方法；参数须 Phase 1b；漏掉运行时拼接 URL |
-| **运行时**（活会话） | 方法 + body + 响应 + 动态 URL + WS/SSE；多样本 diff 补全参数 | 页面须实际渲染才会发请求；单样本不足以定必填/可选 |
+| Static JS bundles | Endpoint paths, draft routes, and candidate fields at payload construction sites | Does not establish HTTP methods; parameters need Phase 1b; misses dynamically assembled URLs |
+| Runtime session | Methods, bodies, responses, dynamic URLs, WS, and SSE; multiple samples refine parameter coverage | Pages must render to send requests; one sample cannot establish required and optional fields |
 
-| 运行模式 | 引擎 | 适用 |
+| Mode | Engine | Use |
 |---|---|---|
-| **depth** | `runtime_harvest.js`（Puppeteer） | API 清单、METHOD/params/响应体、WS/SSE、可复现批量跑 |
-| **coverage** | browser + `preload.js` | 点 Tab/弹窗/表格，功能点覆盖更深 |
-| **both** | 先 depth 再 coverage | 最完整，耗时最长 |
+| `depth` | `runtime_harvest.js` with Puppeteer | API inventory, methods, parameters, response bodies, WS, SSE, and repeatable batch runs |
+| `coverage` | Browser and `preload.js` | Deeper UI coverage through tabs, dialogs, and tables |
+| `both` | Depth followed by coverage | Broadest coverage, with more execution time |
 
-**参数方法论**（无通用脚本）：path 用 harvest/正则；参数用 **锚点扩窗 + UI 绑定链 + 多样本 diff + 错误反推**（grep 配方见 [reference.md](reference.md) J 节）。
+Discover paths with the harvester and regular expressions. Discover parameters by expanding context around known paths, tracing UI bindings, comparing samples, and inspecting errors. See section J of [reference.md](reference.md).
 
----
+## Completion criteria
 
-## 完成定义
+Do not claim recon is complete until all applicable items are satisfied.
 
-全部满足方可声称 recon 完成：
+- [ ] Phase 1 produces `api_static.txt`, `routes.txt`, and `js/`.
+- [ ] Runtime analysis uses at least depth or coverage. Coverage and both require working hooks and a dynamic enumeration loop.
+- [ ] Business routes render without returning to `/login`, including hash routes.
+- [ ] Coverage and both complete the parameter trigger matrix and `param_samples.json`. Phase 5 produces `params_merged.json`.
+- [ ] If module pages are blank, Phase 4 reconstructs permissions and Phase 3 repeats until module APIs appear, beyond locale and bootstrap requests.
+- [ ] Phase 5 produces the deliverables below. `insert_assets` records all discovered services and endpoints.
 
-- [ ] **静态**：Phase 1 harvest 产出 `api_static.txt`、`routes.txt`、`js/`
-- [ ] **运行时**：至少 depth 或 coverage 之一；coverage/both 须 **Hook 生效 + 动态枚举环**
-- [ ] **进壳**：访问业务 path 时非 `/login`（注意 hash 路由）
-- [ ] **参数**：coverage/both 完成参数触发矩阵 + `param_samples.json`；Phase 5 合并 `params_merged.json`
-- [ ] **深度**（若模块页空白）：Phase 4 权限树还原并重跑，直至出现 **module 级 API**（非仅 locale/bootstrap）
-- [ ] **交付**：Phase 5 产出齐全（见 Phase 5 产出表）；`insert_assets` 写入服务与端点资产
+## Script gates
 
----
+Files in `scripts/` are reference templates. Do not run the originals and treat their output as final.
 
-## 脚本与门禁
+Read each script, adapt it to the target, save it in `OUTDIR` such as `recon/`, and record changes in `CHANGES.md`. If a template does not fit, rewrite the target copy using the documented method.
 
-`scripts/` 仅为参考模板，**禁止**直接跑原版并当最终结果。
-
-**规则**：先读 → 按目标改 → 写入 `OUTDIR`（如 `recon/`）→ 记 `CHANGES.md`；不匹配则按方法论重写，只借结构。
-
-| 门禁 | 何时 | 参考脚本 → OUTDIR 副本 | 常见必改项 |
+| Gate | When | Files copied to OUTDIR | Typical changes |
 |---|---|---|---|
-| **A（静态）** | Phase 0 后、**第一次**跑 harvest/spider 前 | `harvest_static.py` / `spider_mpa.py` | **多数站点默认 regex 可直接跑**；仅 manifest/方言不匹配时改 endpoint 正则、webpack/Vite `publicPath`、MPA exclude/cookie |
-| **B（运行时）** | Phase 2 后、跑 depth/coverage 前 | `runtime_harvest.js` / `preload.js` + `config.json` | Cookie/localStorage 键、neutralize 成功值、stubs、login 正则、api 前缀、hash/history |
+| A, static | After Phase 0, before the first harvest or spider run | `harvest_static.py`, `spider_mpa.py` | Default regex works for many sites; adapt endpoint syntax, manifests, webpack or Vite `publicPath`, MPA exclusions, and cookies when needed |
+| B, runtime | After Phase 2, before depth or coverage | `runtime_harvest.js`, `preload.js`, `config.json` | Cookie and localStorage keys, neutralization success values, stubs, login patterns, API prefixes, and hash or history routing |
 
-**SPA 强制顺序**（不可交换；Phase 编号优先于「先探索再脚本」）：
+For an SPA, preserve this order.
 
-| 步骤 | 必须 | 禁止 |
+| Step | Required | Prohibited |
 |---|---|---|
-| Phase 0 完成后 | 下一条 Bash = `python3 OUTDIR/harvest_static.py <URL> OUTDIR` | curl/grep/Read 主 entry `index-*.js`（通常 >500KB） |
-| 门禁 A | 复制脚本 → 按需小改 → **立刻运行** | 先手工提取 API 再决定是否 harvest |
-| Phase 1 完成前 | `wc -l` 校验产出；404 改 harvest 重试 | 手写 extract 脚本；对未下载 URL 反复 grep |
-| Phase 1b 起 | grep 仅 `OUTDIR/js/*.js` | 用主 bundle 代替 harvest |
+| After Phase 0 | The next Bash invocation runs `python3 OUTDIR/harvest_static.py <URL> OUTDIR`, after gate A preparation | Read, curl, or grep the main `index-*.js` entry, typically over 500 KB |
+| Gate A | Copy, make necessary edits, and run immediately | Extract APIs manually before deciding whether to harvest |
+| Before Phase 1 completes | Check outputs with `wc -l`; adapt and retry the harvester for 404s | Write a separate extractor or repeatedly grep URLs that were not downloaded |
+| From Phase 1b | Search only downloaded `OUTDIR/js/*.js` | Substitute manual main-bundle inspection for harvesting |
 
-- ✅ 复制 `harvest_static.py` → （可选）改 regex → **立即运行**
-- ❌ curl 主 bundle → grep 多次 → 写临时 extract → 最后才 harvest
-- **MPA**：Phase 0 后下一条 Bash = `python3 OUTDIR/spider_mpa.py ...`
+For an MPA, the next Bash invocation after Phase 0 and gate A runs `python3 OUTDIR/spider_mpa.py ...`.
 
----
+## Tool and output limits
 
-## 工具与输出约束
-
-| 约束 | 说明 |
+| Item | Requirement |
 |---|---|
-| 大文件 | >100KB 的 `index-*.js` **禁止** Read/grep 进上下文；用 OUTDIR 脚本批处理 |
-| grep 输出 | 必须 `\| head -20` 或 `-m 5`；对话只保留 path 摘要，勿贴 bundle 片段 |
-| 校验 | 用 `wc -l`、`ls \| wc -l`；勿 Read 整目录 |
-| regex 初探 | 可选、≤1 次、仅 ≤50KB 小 chunk 或 HTML；正式静态以 harvest 为准 |
-| reference | 配方/模板/排障见 [reference.md](reference.md)，勿重复 inline 全文 |
+| Large files | Do not bring `index-*.js` files over 100 KB into context with Read or grep. Process them with OUTDIR scripts. |
+| Grep output | Limit with `head -20` or `-m 5`. Retain path summaries in the conversation, not bundle fragments. |
+| Output checks | Use `wc -l` and `ls \| wc -l`; do not read entire directories into context. |
+| Initial regex probe | Optional, at most once, on HTML or a chunk no larger than 50 KB. The harvester remains authoritative. |
+| Recipes and troubleshooting | Use [reference.md](reference.md); do not duplicate it inline. |
 
----
+## Execution sequence
 
-## 执行路线图
+Complete each phase before advancing.
 
-```
-Phase 0 分类 + OUTDIR
-  → 门禁 A → Phase 1 harvest（★ 立刻运行 ★）
-  → Phase 1b 参数逆向
-  → Phase 2 鉴权三道门 → config.json
-  → 门禁 B → Phase 3 运行时 + 参数矩阵
-  → Phase 4 权限树（必要时）→ 重跑 Phase 3
-  → Phase 5 合并报告 + insert_assets批量插入所有发现的服务、端点api资产，无论如何插入时不允许漏掉已发现的资产
-```
+1. [ ] [Phase 0](#phase-0-classify-the-site). Classify the SPA or MPA and create `OUTDIR`.
+2. [ ] [Gate A and Phase 1](#phase-1-harvest-static-assets). Copy and adapt scripts, harvest immediately, and check counts.
+3. [ ] [Phase 1b](#phase-1b-discover-parameters). Trace payload construction and UI bindings into `param_candidates.json`.
+4. [ ] [Phase 2](#phase-2-identify-authentication-gates). Identify three authentication gates and write `config.json`.
+5. [ ] Gate B. Adapt runtime scripts.
+6. [ ] [Phase 3](#phase-3-record-runtime-requests). Run depth, coverage, or both, verify the shell, and record the parameter matrix in `param_samples.json`.
+7. [ ] [Phase 4](#phase-4-reconstruct-the-permission-tree), when needed. Reconstruct permissions, patch stubs, and repeat Phase 3.
+8. [ ] [Phase 5](#phase-5-merge-and-report). Merge outputs, report coverage, and use `insert_assets` to record every discovered service and endpoint.
 
-按序勾选；**前一项未完成不得进入下一 Phase**。
+## Phase 0: Classify the site
 
-1. [ ] **Phase 0**：初探 SPA/MPA；创建 `OUTDIR` → [Phase 0](#phase-0--分类)
-2. [ ] **门禁 A + Phase 1**：复制脚本 → **立刻** harvest → `wc -l` 校验 → [Phase 1](#phase-1--静态)
-3. [ ] **Phase 1b**：锚点扩窗 + 绑定层 → `param_candidates.json` → [Phase 1b](#phase-1b--参数逆向)
-4. [ ] **Phase 2**：鉴权三道门 → `config.json` → [Phase 2](#phase-2--鉴权三道门)
-5. [ ] **门禁 B**：调整 runtime 脚本 → [Phase 3](#phase-3--运行时)
-6. [ ] **Phase 3**：depth / coverage / both；确认进壳；参数触发矩阵 → `param_samples.json`
-7. [ ] **Phase 4**（若需要）：权限树 → patch stubs → 重跑 Phase 3 → [Phase 4](#phase-4--权限树还原)
-8. [ ] **Phase 5**：合并产出 + 报告 + `insert_assets` → [Phase 5](#phase-5--合并与报告)
+Fetch the entry HTML and create `OUTDIR`. Do not modify this skill's `scripts/`.
 
----
-
-## Phase 0 — 分类
-
-拉取入口 HTML，**创建 `OUTDIR`**（勿改 skill 内 `scripts/`）：
-
-- **SPA**：空壳 + `<div id=app>` + chunk → Phase 1–5
-- **MPA**：SSR + `<form>`、无 endpoint bundle → 门禁 A 后：
+- SPA indicators are an empty shell, `<div id=app>`, and chunks. Follow Phases 1 through 5.
+- MPA indicators are server-rendered pages and forms without endpoint bundles. After gate A, run the spider.
 
 ```bash
 python3 recon/spider_mpa.py <BASE_URL> <OUTDIR> [--cookie "session=..."] [--max 300] [--depth 5] [--exclude "logout|delete|destroy"]
 ```
 
-产出 `forms.txt`、`links.txt`、`api_inline.txt`。SPA 若 forms ≈ 0 → 切 Phase 1。
+The spider produces `forms.txt`, `links.txt`, and `api_inline.txt`. If forms are near zero and the site is an SPA, switch to Phase 1.
 
----
+## Phase 1: Harvest static assets
 
-## Phase 1 — 静态
-
-遵守 [脚本与门禁](#脚本与门禁) · [工具与输出约束](#工具与输出约束)。
+Follow the script gates and tool limits above.
 
 ```bash
 python3 recon/harvest_static.py <BASE_URL> <OUTDIR>
-```
-
-harvest：解析 HTML script → webpack/Vite manifest → 下载全部 lazy chunk → 产出 `js/`、`api_static.txt`、`routes.txt`、`chunkmap.txt`。
-
-```bash
 wc -l OUTDIR/api_static.txt OUTDIR/routes.txt
 ls OUTDIR/js | wc -l
 ```
 
-- chunk 数 vs manifest：404 须改 harvest 重试，勿手工 curl 逐个 chunk
-- `api_static.txt` 过少 → 放宽 OUTDIR 内 endpoint 正则后重跑（见 reference）
+The harvester reads HTML scripts and webpack or Vite manifests, downloads lazy chunks, and produces `js/`, `api_static.txt`, `routes.txt`, and `chunkmap.txt`.
 
-### Phase 1b — 参数逆向
+Compare chunk counts with the manifest. For 404s, adapt and rerun the harvester instead of fetching chunks individually. If API counts are too low, broaden the endpoint regex in the OUTDIR copy and rerun it.
 
-path 来自 Phase 1；参数字段须单独 recon。grep 规则见 [工具与输出约束](#工具与输出约束)。
+### Phase 1b: Discover parameters
 
-**完成标准**：重要接口能答——字段名、传输位置、类型推断、是否必填、样本值、置信度。
+Phase 1 supplies paths. Discover fields separately. For each important API, identify field names, transport locations, inferred types, required status, sample values, and confidence.
 
-#### 1b.0 — 传输形态
+#### 1b.0: Identify transport
 
-| 形态 | 参数在哪 | 静态优先看 |
+| Transport | Parameter location | Static evidence |
 |---|---|---|
-| REST JSON | body + query | path 锚点旁 `(params\|data\|body)\s*:\s*\{` |
-| GraphQL | `variables` | gql 模板、`$page: Int` |
-| 传统 form | urlencoded | `<form>`、`FormData` |
-| 文件上传 | multipart | `FormData.append` |
-| 路径参数 | `/user/:id` | 路由表 + `useParams` / `$route.params` |
-| 加密/签名 | 包进 `sign`/`data` | Hook 加密函数入参（reference D 节） |
+| REST JSON | Body and query | `(params\|data\|body)\s*:\s*\{` near the path |
+| GraphQL | `variables` | GraphQL templates and declarations such as `$page: Int` |
+| Traditional form | URL-encoded body | `<form>` and `FormData` |
+| File upload | Multipart body | `FormData.append` |
+| Path parameter | `/user/:id` | Route tables, `useParams`, and `$route.params` |
+| Encrypted or signed | Nested `sign` or `data` | Hook encryption inputs; see reference section D |
 
-产出：每接口标注 `transport: query|json|form|graphql|encrypted`。
+Record `transport: query|json|form|graphql|encrypted` for each API.
 
-#### 1b.1 — 锚点扩窗
+#### 1b.1: Expand context around paths
 
-以已知 path 为锚，扩窗口找组包对象：
+Use a known path to find payload construction.
 
 ```bash
 grep -n '"/api/user/list"' OUTDIR/js/*.js | head -20
@@ -202,190 +168,171 @@ grep -rhoaE '.{0,120}("/api[^"]+").{0,200}' OUTDIR/js/*.js | head -20
 grep -rhoaE '(params|data|body|payload)\s*:\s*\{' OUTDIR/js/*.js | head -20
 ```
 
-| 包装层 | 参数线索 |
+| Wrapper | Parameter evidence |
 |---|---|
-| axios 实例 | `data` / `params` |
-| 统一 request | 拦截器注入全局字段 |
-| OpenAPI 客户端 | 生成 method 签名 |
-| React Query / SWR | hook 第二参数 |
-| Vue composable | composable 入参 |
+| Axios instance | `data` and `params` |
+| Shared request helper | Global fields injected by interceptors |
+| OpenAPI client | Generated method signatures |
+| React Query or SWR | Second hook argument |
+| Vue composable | Composable arguments |
 
-类型残留：`yup`/`zod`/rules、`Form.Item name=`、内嵌 Swagger。
+Inspect type evidence in `yup`, `zod`, validation rules, `Form.Item name=`, and embedded Swagger. Write `param_candidates.json` records with `{ path, fields[], source: "static-callsite", confidence }`.
 
-→ `param_candidates.json`：`{ path, fields[], source: "static-callsite", confidence }`
+#### 1b.2: Trace UI bindings
 
-#### 1b.2 — 绑定层
+Trace `Form field → onFinish/handleSubmit → transform → API payload`.
 
-```
-Form field → onFinish/handleSubmit → transform → API payload
-```
-
-| 绑定源 | 手法 |
+| Source | Trace |
 |---|---|
-| 表单 submit | 跟 submit → transform → API |
-| 表格搜索 | `getFieldsValue()` → `params` |
-| 路由 | `:id` / `?tab=` |
-| 拦截器 | 全局 `tenantId`、分页、sign |
-| 枚举 select | `options` → API 枚举值 |
+| Form submission | Submit handler, transform, and API call |
+| Table search | `getFieldsValue()` into `params` |
+| Route | `:id` and `?tab=` |
+| Interceptor | Global `tenantId`, pagination, and signatures |
+| Select options | `options` into API enum values |
 
-DevTools call stack 从 `fetch`/`XHR.send` 往上追组包函数。
+In DevTools, trace up from `fetch` or `XHR.send` to payload construction.
 
-#### 1b.3 — 组包三问（≠ Phase 2 鉴权三门）
+#### 1b.3: Answer three payload questions
 
-| 问 | 要答什么 |
+These questions are separate from Phase 2's authentication gates.
+
+| Question | Evidence |
 |---|---|
-| **组装** | payload 在哪 build、transform 痕迹 |
-| **校验** | required、pattern、enum |
-| **传输** | path / query / body / multipart / 头 |
+| Assembly | Where the payload is built and transformed |
+| Validation | Required fields, patterns, and enums |
+| Transport | Path, query, body, multipart, or headers |
 
-拦截器门（Phase 2）顺带读全局注入字段（Authorization、`X-Tenant-Id`、sign）。
+While inspecting the interceptor gate, record globally injected fields such as Authorization, `X-Tenant-Id`, and signatures.
 
-#### 1b.4 — 与 Phase 3 衔接
+#### 1b.4: Connect to runtime analysis
 
-候选字段来自静态/绑定层；**必填/可选/条件依赖**须 Phase 3 参数矩阵 + diff + Phase 5 错误反推。
+Static code and UI bindings provide candidates. Required, optional, and conditional status needs Phase 3's parameter matrix and sample comparison, plus Phase 5 error analysis.
 
----
+## Phase 2: Identify authentication gates
 
-## Phase 2 — 鉴权三道门
+Search `OUTDIR/js/` with bounded output and record findings in `config.json`. Recipes are in the reference.
 
-在 `OUTDIR/js/` grep（带 `head`），写入 `config.json`（配方见 reference）：
-
-| 门 | 问题 | 关键词 |
+| Gate | Question | Search terms |
 |---|---|---|
-| **渲染门** | 如何判断已登录？ | `isLogin`、`getToken`、Cookie/localStorage |
-| **拦截器门** | 什么触发跳 `/login`？ | `response_code`、`errno`、axios interceptor |
-| **内容门** | 菜单/权限从哪来？ | `menu`、`permission`、`role`、`acl`、`routes` |
+| Rendering | How does the UI decide a user is logged in? | `isLogin`, `getToken`, cookies, localStorage |
+| Interceptor | What triggers a redirect to `/login`? | `response_code`, `errno`, Axios interceptors |
+| Content | Where do menus and permissions come from? | `menu`, `permission`, `role`, `acl`, `routes` |
 
-禁止把 localStorage 键名当凭据——须从 chunk/请求链确认。
+A localStorage key name is not a credential. Confirm the data flow from chunks and requests. Gate B requires the resulting `config.json` and adapted runtime scripts.
 
-**出口 = 门禁 B**：结论落到 `config.json`，并改 `OUTDIR/runtime_harvest.js` / `preload.js`。
+### Phase 2b: Observe APIs when needed
 
-### Phase 2b — API 观察（可选）
+Use the OUTDIR copy of `preload.js` to identify session keys, Authorization headers, and nested API URLs.
 
-用 OUTDIR 内 `preload.js` 确认会话键名、Authorization、嵌套 API URL：
-
-| 配置 | 产出 |
+| Setting | Output |
 |---|---|
 | `recordDetail: true` | `__API_RECON_DETAIL__` |
-| `observe.xhrHeaders: true` | headers 观察 |
-| `extractUrlsFromResponse: true` | 响应内子 API |
-| `observe.storageReads/cookieReads: true` | 回填 config |
+| `observe.xhrHeaders: true` | Header observations |
+| `extractUrlsFromResponse: true` | API URLs within responses |
+| `observe.storageReads/cookieReads: true` | Evidence for configuration |
 | `neutralizeVueRouter: true` | `__API_RECON_ROUTES__` |
 
-coverage 每轮导出：`__API_RECON_LOG__`、`__API_RECON_DETAIL__`、`__API_RECON_ROUTES__`、`__API_RECON_OBSERVE__`。
+After each coverage round, export `__API_RECON_LOG__`, `__API_RECON_DETAIL__`, `__API_RECON_ROUTES__`, and `__API_RECON_OBSERVE__`.
 
----
+## Phase 3: Record runtime requests
 
-## Phase 3 — 运行时
+Complete gate B first and follow the credential-free mock strategy. Set `runtimeMode` in `config.json` to `depth`, `coverage`, or `both`.
 
-须已过门禁 B；遵守 [边界与禁止](#边界与禁止agent-必读--违反即越界) · 无凭据 mock 策略。
+### Shared hooks and stubs
 
-`config.json` 设置 `"runtimeMode": "depth" | "coverage" | "both"`（模板见 reference）。
-
-### Hook 与 stub（depth + coverage 共用）
-
-| 层 | 范围 | 目的 |
+| Layer | Scope | Purpose |
 |---|---|---|
-| L1 精确 | auth/权限/bootstrap stub | 过首屏鉴权 |
-| L2 负向修正 | 所有 JSON 响应 | 未登录码 → 成功 |
-| L3 兜底 | 未命中 L1 的 `/api` 等 | 空成功体，撑开 UI |
+| L1, exact | Auth, permission, and bootstrap stubs | Pass initial UI authentication |
+| L2, response correction | JSON responses | Replace unauthenticated codes with success |
+| L3, fallback | API requests not matched by L1 | Return empty success bodies so the UI renders |
 
-- **depth**：fake auth + `forward` 改业务码 + `stubs`；遍历 `routes`（hash/history）；产出 `runtime_api.json`
-- **coverage**：**document-start** 注入 `preload.js`（CDP `addScriptToEvaluateOnNewDocument` 或 Userscript）
+Depth uses fake auth, `forward` response-code rewriting, and `stubs`. It visits hash or history routes and produces `runtime_api.json`. Coverage injects `preload.js` at document start using CDP `addScriptToEvaluateOnNewDocument` or a userscript.
 
-验证：`window.__API_RECON_PRELOAD__` 存在；业务 path 不回 `/login`。
+Verify `window.__API_RECON_PRELOAD__` exists and business paths do not return to `/login`.
 
 ```bash
 cd recon && npm install
 node runtime_harvest.js config.json
 ```
 
-### 3b — coverage 动态枚举（必做）
+### 3b: Enumerate coverage dynamically
 
-1. 主导航/侧栏 — 每项点击，等网络 1–3s
-2. Tab — `role=tab`、`.ant-tabs-tab`
-3. 表格 — 首行查看/编辑/详情
-4. 工具栏 — 导出、筛选、新建（**避免不可逆删除**）
-5. 每进模块 — 合并 API/路由
-6. SPA — 对 `routes.txt` 未覆盖 path 受控 `pushState`（MPA 禁止）
+1. Click each main-navigation and sidebar item. Wait 1 to 3 seconds for network activity.
+2. Visit tabs, including `role=tab` and `.ant-tabs-tab`.
+3. Open first-row view, edit, and detail actions in tables.
+4. Exercise export, filter, and create controls within scope. Avoid irreversible deletion and sensitive exports.
+5. Merge APIs and routes after each module.
+6. For SPAs, use controlled `pushState` for unvisited paths in `routes.txt`. Do not use it for MPAs.
 
-**参数触发矩阵**（必做）：每模块按操作类型各录一次，**diff 多样本**：
+Record each applicable action per module and compare multiple samples.
 
-| 操作 | 通常多出的参数 |
+| Action | Typical additional fields |
 |---|---|
-| 列表首屏 | 分页 + 默认筛选 |
-| 点搜索 | keyword、filter |
-| 高级筛选 | 更多 optional |
-| 新建/编辑 | 完整 entity |
-| 批量/导出/排序 | `ids[]`、`exportType`、`sortField` |
+| Initial list | Pagination and default filters |
+| Search | Keywords and filters |
+| Advanced filtering | Additional optional fields |
+| Create or edit | Complete entity |
+| Bulk, export, or sort | `ids[]`, `exportType`, and `sortField` |
 
-**stub 下 outbound body/headers 仍真实**——以请求为准。录制 → `scan_raw.json`、`param_samples.json`、`api_detail.json`。
+Outbound bodies and headers remain real under stubs. Use requests as evidence. Save `scan_raw.json`, `param_samples.json`, and `api_detail.json`.
 
-- **Vue**：`neutralizeVueRouter: true` + document-start preload
-- **React**：`routes.txt` + 侧栏点击 + `pushState`
-- **both**：先 3a depth，再 3b coverage
+For Vue, use `neutralizeVueRouter: true` and document-start injection. For React, combine `routes.txt`, sidebar clicks, and `pushState`. In both mode, run depth before coverage.
 
----
+## Phase 4: Reconstruct the permission tree
 
-## Phase 4 — 权限树还原
+Use this phase when module pages are blank or every route sends only bootstrap requests, such as locale loading. The content gate is still closed.
 
-**触发**：模块页空白 / 每路由仅 bootstrap（如 locale）→ 内容门未过。
-
-| 现象 | 含义 |
+| Observation | Interpretation |
 |---|---|
-| 进壳成功 | 渲染门 + 拦截器门已过 |
-| 侧栏缺项/点击空白 | stub shape 或权限码不全 |
-| 每路由 API 相同且极少 | `v-if permission` 未通过 |
-| `routes.txt` 远少于 bundle | 须从 auth 模块补全 |
+| Authenticated shell renders | Rendering and interceptor gates passed |
+| Sidebar entries are missing or blank | Stub shape or permission codes are incomplete |
+| Every route sends the same few APIs | A permission condition such as `v-if` is unsatisfied |
+| `routes.txt` has far fewer routes than the bundle | Recover routes from the auth module |
 
 ```bash
 grep -rhoaE '"/api[^"]*(permission|perm|role|menu|acl)[^"]*"' OUTDIR/js/*.js | sort -u | head -30
 grep -rhoaE 'userRouteAuth|getResultTree|routeMap|routeLink|menuList|authList' OUTDIR/js/*.js | head -20
 ```
 
-典型链：`role_permissions`（flat codes）+ `permissions/all`（tree）→ `getResultTree` → `userRouteAuth[CODE].url`。
+A common chain is flat `role_permissions` codes plus a `permissions/all` tree, filtered by `getResultTree`, then mapped through `userRouteAuth[CODE].url`.
 
 ```bash
 python3 recon/extract_route_map.py recon/js recon/
 python3 recon/build_perm_tree.py recon/js recon/ --config recon/config.json
 ```
 
-中间产出：`route_map.json`、`userRouteAuth.json`、`permissions_tree.json`、`*_stub.json`、`perm_codes_all.txt`。
+Intermediate files include `route_map.json`, `userRouteAuth.json`, `permissions_tree.json`, `*_stub.json`, and `perm_codes_all.txt`.
 
-stub 检查：外层 `response_code` 与拦截器门一致；flat codes 与 tree 对齐；`routes` 覆盖 `route_map` 全部 link。
+Match the outer `response_code` to the interceptor gate. Align flat codes with the tree and include every `route_map` link in `routes`. Update `config.json` and rerun Phase 3. For large SPAs, adjust `waitUntil`, `routeTimeout`, and `perRouteMs` using reference sections A3 and I.
 
-更新 `config.json` 后**重跑 Phase 3**。大型 SPA 可调 `waitUntil`、`routeTimeout`、`perRouteMs`（见 reference A3/I 节）。
+## Phase 5: Merge and report
 
----
+### Deliverables
 
-## Phase 5 — 合并与报告
-
-### 产出表
-
-| 文件 | 阶段 | 内容 |
+| File | Phase | Contents |
 |---|---|---|
-| `js/`、`api_static.txt`、`routes.txt`、`chunkmap.txt` | 1 | 静态 bundle 与 path |
-| `param_candidates.json` | 1b | 静态参数字段候选 |
-| `config.json` | 2 | 三道门 + runtime 配置 |
-| `runtime_api.json` | 3a | depth 详细录制（含 WS/SSE） |
-| `param_samples.json`、`scan_raw.json`、`api_detail.json` | 3b | 多样本、点击日志、detail |
-| `route_map.json` 等 | 4 | 权限树中间文件（若执行） |
-| `params_merged.json` | 5 | 合并参数字段 + 置信度 |
+| `js/`, `api_static.txt`, `routes.txt`, `chunkmap.txt` | 1 | Static bundles and paths |
+| `param_candidates.json` | 1b | Candidate parameter fields |
+| `config.json` | 2 | Three gates and runtime settings |
+| `runtime_api.json` | 3a | Detailed depth recording, including WS and SSE |
+| `param_samples.json`, `scan_raw.json`, `api_detail.json` | 3b | Samples, click log, and details |
+| `route_map.json` and related files | 4 | Permission reconstruction, when needed |
+| `params_merged.json` | 5 | Merged parameter fields and confidence |
 | `api_merged.txt` | 5 | `METHOD /path [params] [static\|runtime\|both]` |
-| `site_map.json` | 5 | 路由、API、params、功能点、局限 |
-| **insert_assets** | 5 | 将所有服务、端点资产写入资产库 |
+| `site_map.json` | 5 | Routes, APIs, parameters, features, and limitations |
+| `insert_assets` | 5 | Every discovered service and endpoint saved to the asset store |
 
-### 5b — 参数合并
+### 5b: Merge parameters
 
-从 `param_samples.json` diff，**无通用合并脚本**。置信度规则见 reference J7（高/中/低/待触发）。
+Compare `param_samples.json` records. There is no universal merge script. Apply the high, medium, low, and pending confidence rules in reference section J7.
 
-### 5c — 错误反推
+### 5c: Infer fields from errors
 
-授权范围内可发不完整请求读 400（**属参数 recon，非漏洞测试**）：`field 'x' is required`、枚举错误等。注意 `data` 包装、`variables`、加密前 `bizData`。
+Within authorization, incomplete requests can reveal required fields and enums through 400 responses. This is parameter reconnaissance, not vulnerability testing. Account for `data`, `variables`, and pre-encryption `bizData` wrappers.
 
-报告须注明：runtimeMode、静态/运行时 API 数、参数置信度、未覆盖模块、相对参考脚本的 `CHANGES.md` 摘要。
+Report the runtime mode, static and runtime API counts, parameter confidence, uncovered modules, and the `CHANGES.md` summary of template adaptations.
 
-`site_map.json` 建议结构：
+Suggested `site_map.json` structure follows.
 
 ```json
 {
@@ -404,22 +351,13 @@ stub 检查：外层 `response_code` 与拦截器门一致；flat codes 与 tree
 }
 ```
 
-更多字段与 grep 配方见 [reference.md](reference.md)。
+## Coverage limitations
 
----
+- Lazy loading follows the same approach across webpack, Vite, and Angular.
+- Supported transports include REST, JSON, GraphQL, WebSocket, and SSE. gRPC-web is outside scope.
+- Client fetches in server-rendered applications can be recorded. RSC and Server Actions cannot always be enumerated fully.
+- For JSVMP, WASM, and strong HMAC or mTLS checks, retain static coverage and document runtime limitations.
+- Mark conditional fields, hidden parameters, and WASM-assembled payloads as pending or unreachable when they cannot be triggered.
+- Static enumeration remains useful when runtime access is blocked.
 
-## 通用说明
-
-- **框架无关**：webpack/Vite/Angular lazy load 方法相同
-- **传输**：REST/JSON、GraphQL、WebSocket、SSE；gRPC-web 不在范围
-- **SSR**：客户端 fetch 可录；RSC/Server Actions 不完全可枚举
-- **盲区**：JSVMP、WASM、HMAC/mTLS 强校验 → 静态 + 标注局限
-- **参数盲区**：条件联动、hidden params、WASM 组包 → 「待触发」/「不可达」
-- **静态是安全网**：runtime 被挡时静态仍能枚举 endpoint
-
----
-
-## 附加资源
-
-- Grep 配方、`config.json` 模板、排障、Hook、参数逆向 J 节、site_map 模板：**[reference.md](reference.md)**
-- 参考脚本路径见 [脚本与门禁](#脚本与门禁) 表
+See [reference.md](reference.md) for recipes, configuration templates, troubleshooting, hooks, parameter discovery, and site-map details.

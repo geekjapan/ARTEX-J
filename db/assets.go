@@ -11,10 +11,6 @@ import (
 	"strings"
 )
 
-// =====================================================================
-// 统一资产表
-// =====================================================================
-
 // Asset is a row in the assets table.
 type Asset struct {
 	ID         int64   `json:"id"`
@@ -109,7 +105,7 @@ func (s *AssetStore) withCompanyScopeMutation(fn func(*AssetStore) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer rollbackUnlessCommitted(tx)
 	if err := lockCompanyScopeMutation(tx); err != nil {
 		return 0, err
 	}
@@ -317,8 +313,8 @@ func ValidateAssetIP(value string) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"%w: ip 必须是 IPv4/IPv6 地址，收到 %q。若这是主机名，请改用 type=subdomain 并填 domain 字段；"+
-			"若确实要登记地址，请先解析出 A/AAAA 记录，再用解析出的地址填 ip",
+		"%w: ip must be an IPv4/IPv6 address, got %q. For hostnames use type=subdomain and the domain field; "+
+			"to register an address, resolve its A/AAAA records first and put the resolved address in ip",
 		ErrAssetIPInvalid, value)
 }
 

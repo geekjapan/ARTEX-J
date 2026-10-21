@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// TestStartupMessageSwitchesLanguage pins that the DB-config startup error and
-// source labels follow ARTEX_LANG: English by default, Japanese/Korean when
-// configured (Korean via the bootstrap pin only). Identifiers an operator must
-// act on stay verbatim.
 func TestStartupMessageSwitchesLanguage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ARTEX_PG_DSN", "")
@@ -19,7 +15,7 @@ func TestStartupMessageSwitchesLanguage(t *testing.T) {
 	// Default (no ARTEX_LANG) → English (artex-global default).
 	t.Setenv("ARTEX_LANG", "")
 	def := mustDSNErr(t)
-	if hasHangul(def) || containsStr(def, "データベース") {
+	if !strings.HasPrefix(def, "database configuration not found:") {
 		t.Errorf("default startup error should be English: %q", def)
 	}
 	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
@@ -28,15 +24,10 @@ func TestStartupMessageSwitchesLanguage(t *testing.T) {
 		}
 	}
 
-	// Explicit Korean → Korean (the internal source language stays resolvable
-	// through the bootstrap pin even though it is not user-selectable).
-	t.Setenv("ARTEX_LANG", "ko")
-	assertKorean(t, "ko startup error", mustDSNErr(t))
-
 	// Explicit Japanese → Japanese, keeps identifiers.
 	t.Setenv("ARTEX_LANG", "ja")
 	ja := mustDSNErr(t)
-	if hasHangul(ja) || !containsStr(ja, "データベース") {
+	if !containsStr(ja, "データベース") {
 		t.Errorf("ja startup error should be Japanese: %q", ja)
 	}
 	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
@@ -45,10 +36,9 @@ func TestStartupMessageSwitchesLanguage(t *testing.T) {
 		}
 	}
 
-	// Unsupported codes (zh/es/fr) → fall back to the English default.
-	for _, lang := range []string{"zh", "es", "fr"} {
+	for _, lang := range []string{"ko", "zh", "es", "fr"} {
 		t.Setenv("ARTEX_LANG", lang)
-		if got := mustDSNErr(t); hasHangul(got) || containsStr(got, "データベース") {
+		if got := mustDSNErr(t); got != def {
 			t.Errorf("%s startup error should fall back to the English default, got %q", lang, got)
 		}
 	}
@@ -72,18 +62,17 @@ func containsStr(s, sub string) bool {
 	return false
 }
 
-// TestCatalogFormatVerbsMatch pins that every translation keeps the Korean
-// template's format verbs in the same order. Callers wrap only the template
-// (log.Printf(T(ko), args...)), so a dropped or reordered verb would print
-// %!s(MISSING) or swap arguments in the operator's console.
 func TestCatalogFormatVerbsMatch(t *testing.T) {
 	verbs := regexp.MustCompile(`%[-+# 0-9.]*[a-zA-Z%]`)
 	for name, cat := range map[string]map[string]map[string]string{"cfgCatalog": cfgCatalog, "logCatalog": logCatalog} {
-		for ko, tr := range cat {
-			want := strings.Join(verbs.FindAllString(ko, -1), " ")
+		for source, tr := range cat {
+			if len(tr) != 2 || tr["en"] != source || tr["ja"] == "" {
+				t.Errorf("%s[%q] must have an English source and Japanese translation: %v", name, source, tr)
+			}
+			want := strings.Join(verbs.FindAllString(source, -1), " ")
 			for lang, v := range tr {
 				if got := strings.Join(verbs.FindAllString(v, -1), " "); got != want {
-					t.Errorf("%s[%q][%s] verbs = %q, want %q", name, ko, lang, got, want)
+					t.Errorf("%s[%q][%s] verbs = %q, want %q", name, source, lang, got, want)
 				}
 			}
 		}

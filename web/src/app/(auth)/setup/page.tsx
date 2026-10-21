@@ -21,9 +21,7 @@ export default function SetupPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
-  // 초기화 상태를 확인하지 못했을 때 "미초기화"로 간주하면 안 된다. 이미 비밀번호가 있는
-  // 인스턴스에 초기화 폼을 띄우게 되고, 그대로 입력하면 기존 비밀번호를 덮어쓸 수 있으므로
-  // 이때는 입구를 닫는다.
+
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -76,7 +74,7 @@ export default function SetupPage() {
           <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
           <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
           <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+
           <img src="/logo.png" alt="ARTEX" width={160} height={160} className="relative brightness-0 invert" />
         </div>
       </div>

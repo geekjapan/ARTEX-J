@@ -40,3 +40,37 @@ func TestPostgresDSNPrecedence(t *testing.T) {
 		t.Fatalf("file dsn verbatim, got %q err %v", got, err)
 	}
 }
+
+func TestLanguageSelection(t *testing.T) {
+	t.Setenv("ARTEX_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("ARTEX_LANG", "")
+	previous := CurrentLanguage
+	t.Cleanup(func() { CurrentLanguage = previous })
+	CurrentLanguage = nil
+	if got := ActiveLanguage(); got != "en" {
+		t.Fatalf("default language = %q", got)
+	}
+	for input, want := range map[string]string{"en": "en", " EN ": "en", "ja": "ja", " JA ": "ja", "ko": "", "zh": "", "es": "", "": ""} {
+		if got := NormalizeLanguage(input); got != want {
+			t.Errorf("NormalizeLanguage(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if err := os.WriteFile(Path(), []byte(`{"language":"ja"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ActiveLanguage(); got != "ja" {
+		t.Errorf("configured language = %q", got)
+	}
+	t.Setenv("ARTEX_LANG", "en")
+	if got := ActiveLanguage(); got != "en" {
+		t.Errorf("environment language = %q", got)
+	}
+	CurrentLanguage = func() string { return "ja" }
+	if got := ActiveLanguage(); got != "ja" {
+		t.Errorf("runtime language = %q", got)
+	}
+	CurrentLanguage = func() string { return "unsupported" }
+	if got := ActiveLanguage(); got != "en" {
+		t.Errorf("invalid runtime language fallback = %q", got)
+	}
+}

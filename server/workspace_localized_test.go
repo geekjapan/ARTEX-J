@@ -9,10 +9,6 @@ import (
 	"testing"
 )
 
-// TestWorkspaceErrorConstantsLocalized guards F3b (workspace.go): every user-facing
-// error string the workspace file manager hands back must be Korean (Hangul present,
-// no Chinese Han). Reverting any literal to Chinese fails this test. The constants
-// are DB-independent, so this always runs (no postgres needed).
 func TestWorkspaceErrorConstantsLocalized(t *testing.T) {
 	for label, msg := range map[string]string{
 		"illegalPath":      errWsIllegalPath,
@@ -26,26 +22,21 @@ func TestWorkspaceErrorConstantsLocalized(t *testing.T) {
 		"uploadParse":      errWsUploadParse,
 		"noUploadFile":     errWsNoUploadFile,
 	} {
-		assertKoreanError(t, label, msg)
+		assertEnglishMessage(t, label, msg)
 	}
 }
 
-// wsErrBody pulls the {"error": "..."} string writeErr produces.
 func wsErrBody(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	var out struct {
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatalf("응답 JSON 파싱 실패: %v (본문 %q)", err, rec.Body.String())
+		t.Fatalf("response JSON parse failed: %v (body %q)", err, rec.Body.String())
 	}
 	return out.Error
 }
 
-// TestWorkspaceHandlerResponsesLocalized drives the workspace file-manager handlers
-// over real HTTP. They only touch s.m.dir and the filesystem (never s.m.pg), so a
-// temp-dir Manager is enough — no DB. This proves the Korean constants actually land
-// in the HTTP response body, not just that the constants are Korean.
 func TestWorkspaceHandlerResponsesLocalized(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
@@ -67,7 +58,6 @@ func TestWorkspaceHandlerResponsesLocalized(t *testing.T) {
 		{"delete-root", s.wsDelete, httptest.NewRequest(http.MethodDelete, "/api/workspace/delete?path=", nil), 400, errWsCannotDeleteRoot},
 	}
 
-	// list-not-dir needs an actual file to point at.
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -78,13 +68,13 @@ func TestWorkspaceHandlerResponsesLocalized(t *testing.T) {
 			rec := httptest.NewRecorder()
 			c.handler(rec, c.req)
 			if rec.Code != c.code {
-				t.Fatalf("status = %d, want %d (본문 %q)", rec.Code, c.code, rec.Body.String())
+				t.Fatalf("status = %d, want %d (body %q)", rec.Code, c.code, rec.Body.String())
 			}
 			got := wsErrBody(t, rec)
 			if got != c.want {
 				t.Fatalf("error = %q, want %q", got, c.want)
 			}
-			assertKoreanError(t, c.name, got)
+			assertEnglishMessage(t, c.name, got)
 		})
 	}
 }

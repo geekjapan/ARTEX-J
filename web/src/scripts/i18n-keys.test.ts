@@ -13,8 +13,8 @@ function readKeys(locale: string): Set<string> {
 }
 
 describe("i18n key parity guard", () => {
-  it("treats the English key set as identical to the ja baseline", () => {
-    const baseline = readKeys("ja");
+  it("matches every locale against the English baseline", () => {
+    const baseline = readKeys("en");
     expect(baseline.size).toBeGreaterThan(0);
     for (const locale of LOCALES) {
       const diff = diffKeys(baseline, readKeys(locale));

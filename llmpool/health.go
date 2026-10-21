@@ -1,12 +1,3 @@
-// Package llmpool implements LLM failover ("轮询"): a Provider decorator that
-// walks an ordered chain of LLM profiles and moves to the next one when the
-// current one can't serve the request — out of credit, revoked key, rate-limited
-// past the SDK's own retries, or down.
-//
-// The chain is built by the server from llm_profiles (active profile first, then
-// by priority), so the whole process shares ONE chain and ONE circuit-breaker
-// registry: when a task discovers a profile is out of credit, every other task
-// skips it immediately.
 package llmpool
 
 import (
@@ -161,7 +152,6 @@ func (r *Registry) Trip(id int64, errMsg string, hard bool) (tripped bool) {
 	return tripped
 }
 
-// Reset clears one profile's state — the UI's "立即恢复" action.
 func (r *Registry) Reset(id int64) {
 	r.mu.Lock()
 	delete(r.m, id)

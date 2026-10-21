@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"testing"
 
@@ -22,17 +23,11 @@ func TestMain(m *testing.M) {
 	// when it fires inside a later test's window it claims that test's
 	// deliveries out of band and corrupts the exact per-delivery attempt
 	// accounting. That is what made TestNotifyDeliveriesHistoryAndRetry flake
-	// intermittently ("重试耗尽后应为 failed，得到 pending"). No test asserts on the
 	// background loop itself, so disable it suite-wide for determinism; the
 	// loop's dispatch is covered through direct stepRealtime/stepDigest calls.
 	os.Setenv(notifyBackgroundDisabledEnv, "1")
-	// The server suite verifies the Korean localization of user-facing output,
-	// so pin the output language to the internal source language for the whole
-	// test binary ("ko" stays resolvable through the bootstrap knobs even though
-	// it is not user-selectable). Production defaults to English
-	// (config.DefaultLanguage); individual tests that need another language set
-	// it explicitly (t.Setenv / the settings table).
-	os.Setenv("ARTEX_LANG", "ko")
+
+	os.Setenv("ARTEX_LANG", "en")
 
 	dsn, _, err := db.DSN()
 	if err != nil {
@@ -46,6 +41,14 @@ func TestMain(m *testing.M) {
 	if _, err := conn.Exec(`SELECT pg_advisory_lock(7337741002)`); err != nil {
 		os.Exit(m.Run())
 	}
-	defer conn.Exec(`SELECT pg_advisory_unlock(7337741002)`) //nolint:errcheck
-	os.Exit(m.Run())
+	code := m.Run()
+	if _, err := conn.Exec(`SELECT pg_advisory_unlock(7337741002)`); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	if err := conn.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	os.Exit(code)
 }

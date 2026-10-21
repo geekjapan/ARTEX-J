@@ -222,7 +222,7 @@ func (d *DB) QueueTaskArchive(taskID int64) (*TaskArchive, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer rollbackUnlessCommitted(tx)
 	var name, description, goal, status, categoryName string
 	var categoryID *int64
 	var paused, queued bool
@@ -326,7 +326,7 @@ func (d *DB) QueueTaskArchiveDelete(id int64) (*TaskArchive, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer rollbackUnlessCommitted(tx)
 	var taskID int64
 	if err := tx.QueryRow(`SELECT task_id FROM task_archives WHERE id=$1 AND state IN ('ready','delete_failed') FOR UPDATE`, id).Scan(&taskID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -361,7 +361,7 @@ func (d *DB) RecoverTaskArchiveJobs() error {
 	                  WHEN 'restoring' THEN 'restore_queued'
 	                  WHEN 'deleting' THEN 'delete_queued' ELSE state END,
 	 phase='interrupted',
-	 error=CASE WHEN state='archiving' THEN '上次归档进程异常退出，请手动重试' ELSE '' END
+	 error=CASE WHEN state='archiving' THEN 'The previous archive process exited unexpectedly; retry manually' ELSE '' END
 	WHERE state IN ('archiving','restoring','deleting')`)
 	return err
 }
@@ -373,7 +373,7 @@ func (d *DB) ClaimTaskArchiveJob(ctx context.Context) (*TaskArchive, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer rollbackUnlessCommitted(tx)
 	var id int64
 	var queuedState string
 	err = tx.QueryRowContext(ctx, `SELECT id,state FROM task_archives
@@ -558,7 +558,7 @@ func (d *DB) snapshotTaskArchive(taskID int64, llmRecords io.Writer) (*TaskArchi
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback() //nolint:errcheck
+	defer rollbackUnlessCommitted(tx)
 	if err := coordinateWithSchemaMigration(tx); err != nil {
 		return nil, err
 	}

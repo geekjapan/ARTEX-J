@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { sseUrl } from "@/lib/api";
 import { isBtwCommand, type SideExchange, type SideHistory, sideAPI } from "@/lib/side-questions";
 
-// crypto.randomUUID 仅在安全上下文可用(https/localhost);经 IP+http 访问时降级。
+// randomUUID requires a secure context; provide a fallback for HTTP access by IP.
 function newSideRequestID(): string {
   return (
     globalThis.crypto?.randomUUID?.() ?? `btw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
@@ -126,8 +126,9 @@ export function useSideQuestions(parent: string | null) {
     return () => clearInterval(timer);
   }, [open, parent, load]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Reconnect after a clear attempt invalidates older callbacks.
   useEffect(() => {
+    void streamEpoch;
+
     if (!runningID) return;
     const version = epoch.current;
     const stream = new EventSource(sseUrl(`/api/side-questions/${runningID}/events`));
@@ -148,7 +149,7 @@ export function useSideQuestions(parent: string | null) {
       if (version === epoch.current) setItems([]);
     });
     return () => stream.close();
-  }, [runningID, streamEpoch, restoreFailedDraft]);
+  }, [runningID, streamEpoch, restoreFailedDraft, t]);
 
   const ask = async (input: string) => {
     const question = input.trim();

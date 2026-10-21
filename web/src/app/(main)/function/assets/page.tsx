@@ -230,8 +230,10 @@ export default function AssetsPage() {
   }, [loadMeta]);
 
   // Reset query + page + selection when switching tabs
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tab changes intentionally reset tab-local controls.
+
   React.useEffect(() => {
+    void tab;
+
     setQuery("");
     setDslError("");
     setSelected(new Set());
@@ -241,14 +243,20 @@ export default function AssetsPage() {
     setLoaded(false);
   }, [tab]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: these controls intentionally reset server pagination.
-  React.useEffect(() => setPage(0), [tab, size, query]);
+  React.useEffect(() => {
+    void tab;
+    void size;
+    void query;
+    setPage(0);
+  }, [tab, size, query]);
 
   const dslMode = query.trim() !== "";
 
   // Server-side paginated page loader for the active data tab (company tab excluded).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is an explicit manual-reload trigger.
+
   React.useEffect(() => {
+    void refreshKey;
+
     if (tab === "company") return;
     const request = ++assetsRequestRef.current;
     const dsl = query.trim();
@@ -352,7 +360,7 @@ export default function AssetsPage() {
           </TabsList>
         </div>
 
-        {/* 기업 */}
+        {/* Companies. */}
         <TabsContent value="company" className="mt-0 flex min-h-0 flex-1 flex-col">
           <Card className="flex min-h-0 flex-1 flex-col overflow-hidden py-0">
             <div className="min-h-0 flex-1 overflow-auto">
@@ -421,7 +429,7 @@ export default function AssetsPage() {
           </Card>
         </TabsContent>
 
-        {/* 루트 도메인 */}
+        {/* Root domains. */}
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -509,7 +517,7 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* 서브도메인 */}
+        {/* Subdomains. */}
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -551,7 +559,7 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* 애플리케이션 */}
+        {/* Applications. */}
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -591,7 +599,7 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* 서비스 */}
+        {/* Services. */}
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -698,7 +706,7 @@ export default function AssetsPage() {
           </AssetCard>
         </TabsContent>
 
-        {/* 엔드포인트 */}
+        {/* Endpoints. */}
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col gap-2">
           {searchBox}
           <AssetCard
@@ -976,8 +984,6 @@ function CompanyAvatar({ name, logo }: { name: string; logo?: string }) {
   );
 }
 
-// 백엔드가 돌려주는 warnings 는 기존 데이터의 문제를 가리키며(이번에 제출한 행이 잘못된 것이 아니다), 저장 자체는 이미
-// 성공한 상태다. 사용자가 구체적인 자산을 직접 처리해야 하므로, 제목만 훑어서는 부족해 더 긴 노출 시간을 준다.
 function showScopeWarnings(warnings?: string[]) {
   for (const warning of warnings ?? []) {
     toast.warning(warning, { duration: 15000 });
@@ -996,7 +1002,6 @@ function savedScopeText(company: Company): string {
     .join("\n");
 }
 
-// 기업 추가는 작업·LLM 편집과 같은 오른쪽 서랍(drawer)을 사용한다.
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   const t = useTranslations("assets");
   const [open, setOpen] = React.useState(false);
@@ -1077,7 +1082,6 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-// 자산 범위 편집(덮어쓰기) 팝업
 function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const t = useTranslations("assets");
   const [open, setOpen] = React.useState(false);
@@ -1159,7 +1163,6 @@ function EditScopeDialog({ company, onSaved }: { company: Company; onSaved: () =
   );
 }
 
-// 자산 범위 추가 팝업
 function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
   const t = useTranslations("assets");
   const [open, setOpen] = React.useState(false);
