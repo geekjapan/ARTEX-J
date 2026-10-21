@@ -1,7 +1,7 @@
 /**
  * i18n 로케일 키 정합성 헬퍼.
  *
- * ko.json 을 기준(baseline)으로 각 로케일의 "평탄화된 키 집합"을 비교해 누락(missing)과
+ * ja.json 을 기준(baseline)으로 각 로케일의 "평탄화된 키 집합"을 비교해 누락(missing)과
  * 추가(extra)를 모두 찾아낸다. CLI(check-i18n-keys.ts)와 Vitest 테스트가 이 순수 로직을
  * 공유하므로 검사 규칙이 한 곳에서만 정의된다.
  */

@@ -8,8 +8,9 @@ import (
 )
 
 // TestStartupMessageSwitchesLanguage pins that the DB-config startup error and
-// source labels follow ARTEX_LANG: English by default, Korean/Chinese/Spanish/Japanese
-// when configured. Identifiers an operator must act on stay verbatim.
+// source labels follow ARTEX_LANG: English by default, Japanese/Korean when
+// configured (Korean via the bootstrap pin only). Identifiers an operator must
+// act on stay verbatim.
 func TestStartupMessageSwitchesLanguage(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ARTEX_PG_DSN", "")
@@ -18,8 +19,8 @@ func TestStartupMessageSwitchesLanguage(t *testing.T) {
 	// Default (no ARTEX_LANG) → English (artex-global default).
 	t.Setenv("ARTEX_LANG", "")
 	def := mustDSNErr(t)
-	if hasHangul(def) {
-		t.Errorf("default startup error should have no Hangul (English default): %q", def)
+	if hasHangul(def) || containsStr(def, "データベース") {
+		t.Errorf("default startup error should be English: %q", def)
 	}
 	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
 		if !containsStr(def, id) {
@@ -27,27 +28,28 @@ func TestStartupMessageSwitchesLanguage(t *testing.T) {
 		}
 	}
 
-	// Explicit Korean → Korean.
+	// Explicit Korean → Korean (the internal source language stays resolvable
+	// through the bootstrap pin even though it is not user-selectable).
 	t.Setenv("ARTEX_LANG", "ko")
 	assertKorean(t, "ko startup error", mustDSNErr(t))
 
-	// English → no Hangul, keeps identifiers.
-	t.Setenv("ARTEX_LANG", "en")
-	en := mustDSNErr(t)
-	if hasHangul(en) {
-		t.Errorf("en startup error should have no Hangul: %q", en)
+	// Explicit Japanese → Japanese, keeps identifiers.
+	t.Setenv("ARTEX_LANG", "ja")
+	ja := mustDSNErr(t)
+	if hasHangul(ja) || !containsStr(ja, "データベース") {
+		t.Errorf("ja startup error should be Japanese: %q", ja)
 	}
 	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
-		if !containsStr(en, id) {
-			t.Errorf("en startup error must keep identifier %q: %q", id, en)
+		if !containsStr(ja, id) {
+			t.Errorf("ja startup error must keep identifier %q: %q", id, ja)
 		}
 	}
 
-	// Chinese / Spanish / Japanese → non-empty and different from the Korean source.
-	for _, lang := range []string{"zh", "es", "ja"} {
+	// Unsupported codes (zh/es/fr) → fall back to the English default.
+	for _, lang := range []string{"zh", "es", "fr"} {
 		t.Setenv("ARTEX_LANG", lang)
-		if got := mustDSNErr(t); got == "" {
-			t.Errorf("%s startup error should be non-empty", lang)
+		if got := mustDSNErr(t); hasHangul(got) || containsStr(got, "データベース") {
+			t.Errorf("%s startup error should fall back to the English default, got %q", lang, got)
 		}
 	}
 }

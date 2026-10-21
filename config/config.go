@@ -29,28 +29,52 @@ type Config struct {
 	Database Database `json:"database"`
 	SkillDir string   `json:"skill_dir"`
 	// Language is the bootstrap/default user-facing output language for the
-	// artex-global ("en"/"ko"/"zh"/"es"/"ja"). Empty → DefaultLanguage. At
+	// artex-global ("en"/"ja"; the internal source language "ko" is also accepted
+	// here — see normalizeBootstrapLanguage). Empty → DefaultLanguage. At
 	// runtime a value stored in the settings table (edited in the UI) overrides it.
 	Language string `json:"language"`
 }
 
 // SupportedLanguages lists the user-facing output languages artex-global can
 // switch between. Agent output, UI strings and backend messages all key off these.
-var SupportedLanguages = []string{"en", "ko", "zh", "es", "ja"}
+var SupportedLanguages = []string{"en", "ja"}
+
+// sourceLanguage is the language the codebase's user-facing literals are written
+// in ("ko"). It is not user-selectable: NormalizeLanguage rejects it, so the
+// settings table and PUT /api/settings can never store it. It stays resolvable
+// only through the bootstrap knobs (env ARTEX_LANG / config file) — which the
+// Korean golden-test suite pins via ARTEX_LANG=ko — and through the unwired
+// fallbacks below, so a lookup miss shows the untranslated source string.
+const sourceLanguage = "ko"
 
 // DefaultLanguage is the out-of-box user-facing language when nothing is
-// configured. artex-global defaults to English; Korean, Chinese, Spanish and
-// Japanese are selectable at runtime via the language setting (and ARTEX_LANG).
+// configured. artex-global defaults to English; Japanese is selectable at
+// runtime via the language setting (and ARTEX_LANG).
 const DefaultLanguage = "en"
 
 // NormalizeLanguage lower-cases and validates a language code, returning "" when
-// the code is empty or unsupported (so callers can fall through to the next source).
+// the code is empty or unsupported (so callers can fall through to the next
+// source). This is the user-facing gate: it accepts only SupportedLanguages and
+// is what settings writes/reads resolve through.
 func NormalizeLanguage(code string) string {
 	code = strings.ToLower(strings.TrimSpace(code))
 	for _, c := range SupportedLanguages {
 		if c == code {
 			return c
 		}
+	}
+	return ""
+}
+
+// normalizeBootstrapLanguage additionally accepts the internal source language
+// ("ko") for the bootstrap knobs (env ARTEX_LANG / config file). The runtime
+// paths — settings writes, NormalizeLanguage, ActiveLanguage — do not.
+func normalizeBootstrapLanguage(code string) string {
+	if v := NormalizeLanguage(code); v != "" {
+		return v
+	}
+	if strings.ToLower(strings.TrimSpace(code)) == sourceLanguage {
+		return sourceLanguage
 	}
 	return ""
 }
@@ -66,7 +90,8 @@ var CurrentLanguage func() string
 // the runtime hook (settings table, via the server) over an unwired fallback of
 // "ko". Production always wires CurrentLanguage, so a fresh deploy resolves to the
 // configured default (DefaultLanguage = "en") through that hook; the "ko" fallback
-// only applies when the hook is absent (unit tests / standalone), so the Korean
+// only applies when the hook is absent or yields a non-user-facing code (unit
+// tests / standalone / bootstrap-pinned source language), so the Korean
 // localization golden tests hold without each having to pin the language.
 func ActiveLanguage() string {
 	if CurrentLanguage != nil {
@@ -81,14 +106,17 @@ func ActiveLanguage() string {
 //
 //	env ARTEX_LANG  >  config file (language)  >  DefaultLanguage
 //
+// The bootstrap knobs accept the internal source language ("ko") in addition to
+// the user-selectable SupportedLanguages, so ARTEX_LANG=ko keeps yielding the
+// untranslated Korean source strings (the golden-test suite relies on this).
 // This is the bootstrap default only. The runtime value a user picks in the UI is
 // stored in the settings table and takes precedence over this — the server layers
 // the two and wires the result into the agent and message catalogs.
 func Language() string {
-	if v := NormalizeLanguage(os.Getenv("ARTEX_LANG")); v != "" {
+	if v := normalizeBootstrapLanguage(os.Getenv("ARTEX_LANG")); v != "" {
 		return v
 	}
-	if v := NormalizeLanguage(Load().Language); v != "" {
+	if v := normalizeBootstrapLanguage(Load().Language); v != "" {
 		return v
 	}
 	return DefaultLanguage
