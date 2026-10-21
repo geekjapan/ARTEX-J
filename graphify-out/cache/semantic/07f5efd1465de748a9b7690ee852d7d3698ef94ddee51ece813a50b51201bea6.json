@@ -1,0 +1,1 @@
+{"nodes": [{"id": "detections_tests_run_all_sh", "label": "Detection test harness", "file_type": "code", "source_file": "detections/tests/run-all.sh", "source_location": "detections.yml:3", "source_url": null, "author": null, "contributor": null, "captured_at": "2026-10-21"}], "edges": [], "hyperedges": []}

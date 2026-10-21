@@ -1,0 +1,1 @@
+{"nodes": [{"id": "sigma_artex_enrich_user_agent_rule", "label": "ARTEX Asset Enrichment Probe User-Agent Rule", "file_type": "document", "source_file": "detections/sigma/artex_enrich_user_agent.yml", "source_location": null, "source_url": null, "captured_at": null, "author": null, "contributor": null}], "edges": [], "hyperedges": []}

@@ -1,0 +1,22 @@
+{
+  "runs": [
+    {
+      "date": "2026-10-21T14:39:46.107521+00:00",
+      "input_tokens": 171837,
+      "output_tokens": 17635,
+      "files": 765
+    },
+    {
+      "date": "2026-10-21T15:04:44.829797+00:00",
+      "input_tokens": null,
+      "output_tokens": null,
+      "files": 465,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "medium",
+      "usage_available": false
+    }
+  ],
+  "total_input_tokens": 171837,
+  "total_output_tokens": 17635,
+  "usage_complete": false
+}

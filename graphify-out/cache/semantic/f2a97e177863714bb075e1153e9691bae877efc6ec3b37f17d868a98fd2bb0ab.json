@@ -1,0 +1,1 @@
+{"nodes": [{"id": "scripts_check_doc_links_py_script", "label": "Internal documentation link checker", "file_type": "code", "source_file": "scripts/check-doc-links.py", "source_location": "docs.yml:29", "source_url": null, "author": null, "contributor": null, "captured_at": "2026-10-21"}], "edges": [], "hyperedges": []}

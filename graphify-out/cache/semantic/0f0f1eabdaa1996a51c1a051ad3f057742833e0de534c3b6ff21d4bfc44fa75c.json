@@ -1,0 +1,1 @@
+{"nodes": [{"id": "detections_tests_triage_selftest_sh", "label": "Host triage self-test", "file_type": "code", "source_file": "detections/tests/triage-selftest.sh", "source_location": "detections.yml:51", "source_url": null, "author": null, "contributor": null, "captured_at": "2026-10-21"}], "edges": [], "hyperedges": []}
