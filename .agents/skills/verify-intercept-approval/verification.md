@@ -1,8 +1,9 @@
 # Verification evidence
 
-Run date: 2026-10-21 UTC. Source identity is recorded in `coverage.json`.
-The covered production files were unchanged by this work; they already differed
-from the recorded base commit before verification began.
+Initial run: 2026-10-21 UTC. Latest confirmed run: 2026-10-23 UTC.
+Current source identity is recorded in `coverage.json`. The initial run used
+uncommitted source, which was subsequently committed as recorded below.
+Verification work has not changed the covered production files.
 
 ## Target and tool
 
@@ -89,3 +90,28 @@ restored baseline. Status: in sync.
 The verified source was subsequently committed as `ac670b2c5baf5359faab6c7c9d660745ae0ca442`. The committed
 blobs match the verified hashes, so the synchronization record now names that
 commit. No model, property, bound, or executable probe changed in this update.
+
+## Revalidation on 2026-10-23
+
+The approval gate remains the highest-consequence target: a losing timeout must
+not authorize a tool after a winning denial. The existing skill already covers
+that protocol, so this run revalidated it instead of adding a duplicate skill.
+
+Compared all four covered files between `ac670b2c5baf5359faab6c7c9d660745ae0ca442`
+and `91e65c25a694cce30d40b63ab52bd1e5634ec968`: no changes. Re-read
+`HandleAsk`, `Decide`, `pendingManager`, `ResolveIntercept`, and the guard's ask
+branch against the model's atomic steps. All recorded SHA-256 values also match
+the working tree and the committed blobs. Advanced the synchronization commit
+only after this correspondence review and the successful self-test.
+
+The full `--self-test` passed with OpenJDK 21.0.12.1 and Go 1.27.1. Baseline TLC
+again explored 2,173 distinct states from six initial states (4,838 generated,
+depth 15). All three model mutations and corresponding actual Go mutations
+failed with their expected property-specific markers. The restored implementation
+passed the 24 serial orders, 20 concurrent four-writer races, early allow/deny,
+and losing-timeout probes. The normal one-command check also passed after the metadata update. Skill
+frontmatter validation and `git diff --check` passed. The disposable PostgreSQL
+containers were removed.
+No product finding was discovered within this scope; properties, bounds, model,
+and executable probes are unchanged. This is not a verification of the Azure
+deployment, authentication, LLM decisions, or actual tool side effects.

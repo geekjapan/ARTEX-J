@@ -52,7 +52,7 @@ without depending on timing. They do not change the baseline decision logic.
 
 ## Coverage and synchronization
 
-Last confirmed source commit: `ac670b2c5baf5359faab6c7c9d660745ae0ca442`.
+Last confirmed source commit: `91e65c25a694cce30d40b63ab52bd1e5634ec968` (2026-10-23 UTC).
 The hashes in [coverage.json](coverage.json) match this committed source and the
 source exercised by the passing verification. The runner rejects later changes
 until the model and probes have been reviewed.

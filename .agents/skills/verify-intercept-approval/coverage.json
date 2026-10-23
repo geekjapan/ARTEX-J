@@ -1,5 +1,5 @@
 {
-  "sync_commit": "ac670b2c5baf5359faab6c7c9d660745ae0ca442",
+  "sync_commit": "91e65c25a694cce30d40b63ab52bd1e5634ec968",
   "basis": "Committed source at the recorded sync commit. Hashes match the sources exercised by the passing TLC and Go/PostgreSQL self-test.",
   "sha256": {
     "intercept/intercept.go": "67d4c3a2f7192d9d49f217ad1089dde6d655154875b3f659c9eb6c051d1309f6",
