@@ -19,6 +19,12 @@ const (
 	errGoalReadAfterEdit      = "Failed to read the goal after updating it"
 )
 
+// Human CRUD endpoints for the overview "Goal Management" card. They write the same goal nodes
+// as the agent-side set_goals tool, but the entry point here is a human editing in the UI;
+// add/edit reuse the "revive task" logic (admitTask resume: terminal→running, lift the pause,
+// queue when needed), delete does not revive (product decision). Each handler uses beginTaskOperation/decInflight to avoid racing task deletion (matching intent CRUD).
+
+// listGoals returns all goals of this task (text/vulnclass/state split out) for the goal-management card to render.
 func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -33,6 +39,8 @@ func (s *Server) listGoals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"goals": goalDTOs(goals)})
 }
 
+// addGoal manually adds one goal: persist it (under the task root's spawns edge) → record
+// a "goal added" trigger to wake the planner → revive the task so it re-judges completion against the new goal.
 func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -70,8 +78,8 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	if of, _ := t.Store.OriginFactID(); of > 0 && id > 0 {
 		_ = t.Store.Link(of, db.RelSpawns, id) // goal descends from the task root (origin fact)
 	}
-	t.NotifyGoal([]string{text})
-	s.reviveTask(t)
+	t.NotifyGoal([]string{text}) // record a "human added a goal: …" trigger and wake the planner
+	s.reviveTask(t)              // pull a completed/paused task back to running
 	node, _ := t.Store.GetNode(id)
 	if node == nil {
 		writeErr(w, 500, errGoalReadAfterAdd)
@@ -80,6 +88,8 @@ func (s *Server) addGoal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, goalDTO(node))
 }
 
+// editGoal manually edits a goal's text (and vulnclass): update the store → record a "user
+// changed the goal from old to new" trigger to wake the planner → revive the task so it adjusts direction.
 func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -124,8 +134,8 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	t.NotifyGoalEdited(oldText, text)
-	s.reviveTask(t)
+	t.NotifyGoalEdited(oldText, text) // record a "human changed the goal from old to new" trigger and wake the planner
+	s.reviveTask(t)                   // same as add: revive the task to re-judge the new goal
 	updated, _ := t.Store.GetNode(gid)
 	if updated == nil {
 		writeErr(w, 500, errGoalReadAfterEdit)
@@ -134,6 +144,8 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, goalDTO(updated))
 }
 
+// deleteGoal manually deletes one goal (hard delete, cascades edges/anchors): delete from
+// the store → record a "user deleted goal X" trigger to wake the planner to re-judge the remaining goals. Per product decision, deleting does [not] revive the task.
 func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -165,6 +177,6 @@ func (s *Server) deleteGoal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	t.NotifyGoalDeleted(text)
+	t.NotifyGoalDeleted(text) // record a "human deleted the goal: …" trigger and wake the planner (task not revived)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

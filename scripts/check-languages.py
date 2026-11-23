@@ -13,15 +13,6 @@ CJK = re.compile(r"[\u3400-\u9fff\u3040-\u30ff]")
 RETIRED_LOCALE = re.compile(r"[.-](?:ko|zh|es)(?:[.-]|$)")
 
 
-def leaves(value, prefix=""):
-    if isinstance(value, dict):
-        result = {}
-        for key, child in value.items():
-            result.update(leaves(child, f"{prefix}.{key}" if prefix else key))
-        return result
-    return {prefix: value}
-
-
 def main():
     errors = []
     paths = subprocess.check_output(
@@ -45,33 +36,24 @@ def main():
             if HANGUL.search(line):
                 errors.append(f"{name}:{number}: unsupported Korean text")
 
-    catalog_dir = ROOT / "web/messages"
-    locales = {path.stem for path in catalog_dir.glob("*.json")}
-    if locales != {"en", "ja"}:
-        errors.append(f"web/messages: expected en and ja, found {sorted(locales)}")
-    catalogs = {
-        locale: leaves(json.loads((catalog_dir / f"{locale}.json").read_text()))
-        for locale in ("en", "ja")
-    }
-    if catalogs["en"].keys() != catalogs["ja"].keys():
-        errors.append("web/messages: English and Japanese keys differ")
-    for key, value in catalogs["en"].items():
-        if not isinstance(value, str) or not value.strip():
-            errors.append(f"web/messages/en.json:{key}: missing English text")
-        elif CJK.search(value):
-            errors.append(f"web/messages/en.json:{key}: non-English source text")
-    for key, value in catalogs["ja"].items():
-        if not isinstance(value, str) or not value.strip():
-            errors.append(f"web/messages/ja.json:{key}: missing Japanese text")
+    # UI strings use English source text as keys (web/src/i18n); the Japanese
+    # dictionary must exist and translate every entry. Key parity across locale
+    # files is enforced by web/scripts/check-i18n.mjs.
+    ja_path = ROOT / "web/src/i18n/locales/ja.json"
+    if not ja_path.is_file():
+        errors.append("web/src/i18n/locales/ja.json: missing Japanese dictionary")
+    else:
+        for key, value in json.loads(ja_path.read_text(encoding="utf-8")).items():
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"web/src/i18n/locales/ja.json:{key}: missing Japanese text")
 
-    declarations = (
-        ("config/config.go", r'SupportedLanguages\s*=\s*\[\]string\{([^}]+)\}'),
-        ("web/src/i18n/config.ts", r'LOCALES\s*=\s*\[([^\]]+)\]'),
-    )
-    for name, pattern in declarations:
-        match = re.search(pattern, (ROOT / name).read_text())
-        if not match or re.findall(r'"([a-z]+)"', match[1]) != ["en", "ja"]:
-            errors.append(f"{name}: supported languages must be en, ja")
+    match = re.search(r'SupportedLanguages\s*=\s*\[\]string\{([^}]+)\}', (ROOT / "config/config.go").read_text())
+    if not match or re.findall(r'"([a-z]+)"', match[1]) != ["en", "ja"]:
+        errors.append("config/config.go: supported languages must be en, ja")
+    match = re.search(r'LOCALES:[^=]*=\s*\[(.*?)\];', (ROOT / "web/src/i18n/index.ts").read_text(), re.S)
+    codes = re.findall(r'code:\s*"([A-Za-z-]+)"', match[1]) if match else []
+    if not {"en", "ja"} <= set(codes):
+        errors.append("web/src/i18n/index.ts: LOCALES must include en and ja")
 
     if errors:
         print("Language contract failed:")

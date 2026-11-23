@@ -1,7 +1,8 @@
 import * as React from "react";
 
 const MOBILE_BREAKPOINT = 768;
-
+// With the sidebar expanded, tables and cards overlap at 768-1279px. Below this
+// width the sidebar collapses to icon mode to give the content more room.
 export const TABLET_BREAKPOINT = 1280;
 
 function useBreakpoint(breakpoint: number) {
@@ -22,6 +23,8 @@ export function useIsMobile() {
   return !!useBreakpoint(MOBILE_BREAKPOINT);
 }
 
+// Whether the viewport is below the tablet breakpoint. Returns undefined before the
+// first measurement so callers can tell "unknown" apart from false.
 export function useIsTablet() {
   return useBreakpoint(TABLET_BREAKPOINT);
 }

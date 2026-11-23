@@ -3,12 +3,12 @@
 import * as React from "react";
 
 import { CheckIcon, CopyIcon, FileTextIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { copyText } from "@/lib/utils";
 
@@ -20,7 +20,6 @@ export function ReportTab({ taskId }: { taskId: string }) {
 type ReportState = { status: "loading" | "error" } | { status: "ready"; text: string };
 
 function TaskReport({ taskId }: { taskId: string }) {
-  const t = useTranslations("taskDetail.report");
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [attempt, setAttempt] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
@@ -43,20 +42,15 @@ function TaskReport({ taskId }: { taskId: string }) {
     };
   }, [taskId, attempt]);
 
-  function retry() {
-    setState({ status: "loading" });
-    setAttempt((current) => current + 1);
-  }
-
   async function copy() {
     if (!report) return;
     const ok = await copyText(report);
     if (ok) {
       setCopied(true);
-      toast.success(t("copySuccess"));
+      toast.success(t("Markdown copied"));
       setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error(t("copyError"));
+      toast.error(t("Copy failed; please select the text and copy it manually"));
     }
   }
 
@@ -68,7 +62,7 @@ function TaskReport({ taskId }: { taskId: string }) {
         className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm"
       >
         <FileTextIcon className="size-8 opacity-40" />
-        {t("loading")}
+        {t("Loading…")}
       </div>
     );
   } else if (state.status === "error") {
@@ -77,9 +71,9 @@ function TaskReport({ taskId }: { taskId: string }) {
         role="alert"
         className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-sm"
       >
-        <p>{t("loadError")}</p>
-        <Button size="sm" variant="outline" onClick={retry}>
-          {t("retry")}
+        <p>{t("Failed to load the report.")}</p>
+        <Button size="sm" variant="outline" onClick={() => setAttempt((current) => current + 1)}>
+          {t("Retry")}
         </Button>
       </div>
     );
@@ -93,7 +87,7 @@ function TaskReport({ taskId }: { taskId: string }) {
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        {t("empty")}
+        {t("No report yet")}
       </div>
     );
   }
@@ -102,12 +96,12 @@ function TaskReport({ taskId }: { taskId: string }) {
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> {t("title")}
+          <FileTextIcon className="size-4" /> {t("Penetration test report (Markdown)")}
         </CardTitle>
         <div className="flex gap-2">
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
-              {copied ? <CheckIcon /> : <CopyIcon />} {t("copy")}
+              {copied ? <CheckIcon /> : <CopyIcon />} {t("Copy")}
             </Button>
           )}
         </div>

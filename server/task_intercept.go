@@ -9,6 +9,10 @@ import (
 
 const errTaskInterceptInvalidAction = "action must be block or allow"
 
+// CRUD for task-level asset intercept/allow rules. Rules belong to a task_id
+// and only apply to that task: action=block intercepts (testing forbidden),
+// action=allow allows (whitelist). Enforcement lives in db.EvaluateAssetGate.
+
 type taskInterceptRuleReq struct {
 	Enabled bool   `json:"enabled"`
 	Action  string `json:"action"` // block | allow
@@ -17,6 +21,8 @@ type taskInterceptRuleReq struct {
 	Note    string `json:"note"`
 }
 
+// validateTaskInterceptRuleReq normalizes and validates; it reuses the global
+// rule's kind/pattern validators.
 func validateTaskInterceptRuleReq(req *taskInterceptRuleReq) error {
 	if req.Action == "" {
 		req.Action = "block"
@@ -28,10 +34,12 @@ func validateTaskInterceptRuleReq(req *taskInterceptRuleReq) error {
 	if err := validateAssetInterceptRuleReq(&v); err != nil {
 		return err
 	}
-	req.Pattern = v.Pattern
+	req.Pattern = v.Pattern // already trimmed
 	return nil
 }
 
+// buildTaskInterceptRules validates the task-level rules entered at task
+// creation and converts them to the db input shape.
 func buildTaskInterceptRules(reqs []taskInterceptRuleReq) ([]db.TaskInterceptRuleInput, error) {
 	if len(reqs) == 0 {
 		return nil, nil
@@ -85,7 +93,7 @@ func (s *Server) taskInterceptCreateRule(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req taskInterceptRuleReq
-	if err := decode(r, &req); err != nil {
+	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -117,7 +125,7 @@ func (s *Server) taskInterceptUpdateRule(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req taskInterceptRuleReq
-	if err := decode(r, &req); err != nil {
+	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -174,7 +182,7 @@ func (s *Server) taskInterceptToggleRule(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Enabled bool `json:"enabled"`
 	}
-	if err := decode(r, &req); err != nil {
+	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}

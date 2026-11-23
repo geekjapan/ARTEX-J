@@ -8,15 +8,6 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-var (
-	errSideModelInterrupted = errors.New("The model response was interrupted. Ask again.")
-	errSideNoAnswer         = errors.New("The model returned no answer.")
-)
-
-// msgSideToolUnavailable is the answer text shown when a side question tries to
-// trigger a tool call: side questions cannot run tools.
-const msgSideToolUnavailable = "Tool operations are unavailable in side questions. Send operation requests in the main conversation."
-
 // SideQuestionService has no harness, tool executor, transcript writer or model
 // failover chain. Answer is one completion; Respond adds bounded preparation
 // and at most one context-overflow recovery around that completion.
@@ -41,8 +32,11 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 				out.Text += ev.Text
 			case llm.SEToolUseStart:
 				out.ToolUse = true
-			case llm.SEMessageStart, llm.SEMessageDelta:
+			case llm.SEMessageStart:
 				out.Usage.Add(ev.Usage)
+			case llm.SEMessageDelta:
+				// message_delta may echo message_start's input side: MergeEcho, not Add.
+				out.Usage.MergeEcho(ev.Usage)
 			case llm.SEMessageStop:
 				complete = true
 			}
@@ -55,7 +49,7 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 			}
 		}
 		if err == nil && !complete {
-			err = errSideModelInterrupted
+			err = errors.New("model response was interrupted, please ask again")
 		}
 	} else {
 		var msg llm.Message
@@ -67,9 +61,9 @@ func (s SideQuestionService) Answer(ctx context.Context, req llm.CompletionReque
 	}
 	if err == nil && strings.TrimSpace(out.Text) == "" {
 		if out.ToolUse {
-			out.Text = msgSideToolUnavailable
+			out.Text = "Side questions cannot execute tool operations; please send operation requests in the main session."
 		} else {
-			err = errSideNoAnswer
+			err = errors.New("model did not return an answer")
 		}
 	}
 	return out, err

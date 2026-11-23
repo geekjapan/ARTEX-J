@@ -6,9 +6,6 @@ on:
   push:
     paths:
       - "detections/**"
-      - "enrich/enrich.go"
-      - "selfupdate/github.go"
-      - "selfupdate/stage.go"
       - "guard/guard.go"
       - "db/db.go"
       - "db/schema.sql"
@@ -19,9 +16,6 @@ on:
   pull_request:
     paths:
       - "detections/**"
-      - "enrich/enrich.go"
-      - "selfupdate/github.go"
-      - "selfupdate/stage.go"
       - "guard/guard.go"
       - "db/db.go"
       - "db/schema.sql"

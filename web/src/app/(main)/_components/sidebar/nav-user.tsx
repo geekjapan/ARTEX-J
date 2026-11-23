@@ -3,7 +3,6 @@
 import * as React from "react";
 
 import { EllipsisVertical, KeyRound, LogOut } from "lucide-react";
-import { useTranslations } from "next-intl";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -15,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import { t } from "@/i18n";
 import { auth } from "@/lib/auth";
 import { getInitials } from "@/lib/utils";
 
@@ -30,12 +30,12 @@ export function NavUser({
   };
 }) {
   const { isMobile } = useSidebar();
-  const t = useTranslations("userMenu");
   const [pwOpen, setPwOpen] = React.useState(false);
 
   function handleLogout() {
     auth.clearToken();
-
+    // Hard navigation: let the browser start a fresh request with the cleared cookie,
+    // so middleware reads the empty token correctly and lets /login through
     window.location.href = "/login";
   }
 
@@ -80,12 +80,12 @@ export function NavUser({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setPwOpen(true)}>
               <KeyRound />
-              {t("changePassword")}
+              {t("Change password")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
               <LogOut />
-              {t("logout")}
+              {t("Sign out")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

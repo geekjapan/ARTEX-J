@@ -6,7 +6,8 @@ description: |
     blocks a tool call. Blocked calls are recorded with a message beginning with the literal
     marker shown below (ARTEX platform control, non-target defence). Finding this marker in a
     host's application or audit logs strongly supports that ARTEX ran on that host. This is a
-    host and forensic indicator, not a target-side signal.
+    host and forensic indicator, not a target-side signal. The second keyword is the legacy
+    hyphen form older builds wrote, kept so historical logs still match.
 references:
     - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
     - https://github.com/jiwoochris/artex-global
@@ -19,6 +20,7 @@ logsource:
     category: application
 detection:
     keywords:
+        - '[ARTEX platform control, not target defense]'
         - '[ARTEX platform control - not target defense]'
     condition: keywords
 falsepositives:

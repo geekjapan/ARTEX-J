@@ -80,16 +80,19 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 		return
 	}
 	if !c.tryStart(ts.ID()) {
-		return
+		return // already running, or within cooldown — the derived state is eventually consistent; compress next round
 	}
 	go func() {
 		defer c.finish(ts.ID())
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.maxDur)
 		defer cancel()
-		// compress calls prov.Complete directly, outside the agentcore session loop, so it has no
-		// session ID. Gateways using session headers for caching/sticky routing (such as opencode zen,
-		// which returns 400 without x-opencode-session) need an explicit stable exploration ID. Sharing
-		// it across this exploration's compactions also lets llmrec attribute token usage correctly.
+		// Compression is a bare provider call (compress calls prov.Complete directly) and
+		// does not go through agentcore's session loop, so the ctx carries no session id;
+		// gateways that do prompt caching / sticky routing by session-id header
+		// (opencode zen returns 400 when x-opencode-session is missing) would not get it.
+		// Here we attach an id that is stable per exploration: all compression requests
+		// of one exploration share it, so the header is present, and llmrec can attribute
+		// this call's tokens back to that exploration (previously unrecordable).
 		bg = transcript.WithSessionID(bg, fmt.Sprintf("exp%d-compactor", ts.ID()))
 		if needMajor {
 			c.major(bg, ts)
@@ -186,6 +189,11 @@ func (c *Compactor) minor(ctx context.Context, ts *db.ExplorationStore) {
 	}
 }
 
+// major re-derives the whole grouping from source over ALL eligible-cold nodes
+// (§5.1 re-compress from source), then reconciles against the active digests by signature:
+// unchanged blocks keep their digest (no LLM), stale digests are superseded, and
+// new/changed blocks are compressed afresh. This is where tiered fragments of one
+// direction merge and where "later became connected" blocks unify (§5.2).
 func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 	round, err := ts.RoundNo()
 	if err != nil {
@@ -275,6 +283,9 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 	}
 }
 
+// generationFor computes a digest's re-digestion generation (§1): 1 for a fresh fold; for a major
+// merge, max(generation) over the active digests that overlap this block's
+// members, +1.
 func (c *Compactor) generationFor(b block, active []*db.Node) int {
 	if len(active) == 0 {
 		return 1
@@ -443,13 +454,31 @@ func nodeConfidence(n *db.Node) string {
 	return ""
 }
 
+// nodeSource returns a fact's declared source ("" when it has none).
+func nodeSource(n *db.Node) string {
+	if n == nil {
+		return ""
+	}
+	var p map[string]any
+	if json.Unmarshal(n.Payload, &p) == nil {
+		if s, ok := p["source"].(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// buildCompressionInput renders the connected sub-graph for the §4 prompt:
+// member nodes (summary + id + kind + state + confidence + source + origin), the internal blood
+// edges among members, and — for a §3.1 shared-parent group — the anchor parents
+// as context ("common parent #p"), which are NOT members.
 func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) string {
 	memberSet := make(map[int64]bool, len(b.Members))
 	for _, m := range b.Members {
 		memberSet[m] = true
 	}
 	var sb strings.Builder
-	sb.WriteString("[Member nodes to compress]:\n")
+	sb.WriteString("[Member nodes (to be compressed)]:\n")
 	for _, m := range b.Members {
 		n := nodeByID[m]
 		kind := "fact"
@@ -461,8 +490,20 @@ func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) s
 			state = n.State
 		}
 		line := fmt.Sprintf("- #%d [%s/%s] %s", m, kind, state, nodeSummary(n))
+		// provenance (#124, F4): source is the fact's declared source, origin the
+		// writer recorded by the server.
+		var attrs []string
 		if conf := nodeConfidence(n); conf != "" {
-			line += fmt.Sprintf(" (confidence=%s)", conf)
+			attrs = append(attrs, "confidence="+conf)
+		}
+		if src := nodeSource(n); src != "" {
+			attrs = append(attrs, "source="+src)
+		}
+		if n != nil && n.Origin != "" {
+			attrs = append(attrs, "origin="+n.Origin)
+		}
+		if len(attrs) > 0 {
+			line += " (" + strings.Join(attrs, ", ") + ")"
 		}
 		sb.WriteString(line)
 		sb.WriteByte('\n')
@@ -472,18 +513,18 @@ func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) s
 	for _, m := range b.Members {
 		for _, to := range g.children[m] {
 			if memberSet[to] {
-				edgeLines = append(edgeLines, fmt.Sprintf("- #%d yields/derives -> #%d", m, to))
+				edgeLines = append(edgeLines, fmt.Sprintf("- #%d yields/derives→ #%d", m, to))
 			}
 		}
 	}
 	if len(edgeLines) > 0 {
-		sb.WriteString("\n[Lineage edges between members (parent -> child)]:\n")
+		sb.WriteString("\n[Lineage edges between members (parent→child)]:\n")
 		sort.Strings(edgeLines)
 		sb.WriteString(strings.Join(edgeLines, "\n"))
 		sb.WriteByte('\n')
 	}
 	if len(b.Anchors) > 0 {
-		sb.WriteString("\n[Shared parents / context anchors (not members; only explain which intents produced these results)]:\n")
+		sb.WriteString("\n[Common parents / context anchors (not members; only used to understand which intent these results were explored from)]:\n")
 		for _, a := range b.Anchors {
 			n := nodeByID[a]
 			state := ""
@@ -500,7 +541,7 @@ func buildCompressionInput(g *coldGraph, b block, nodeByID map[int64]*db.Node) s
 // runs on; thinking disabled (a pure summarization step).
 func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByID map[int64]*db.Node) (string, error) {
 	req := llm.CompletionRequest{
-		System:    []string{compressionSystemPrompt},
+		System:    []string{compressionSystem},
 		Messages:  []llm.Message{llm.UserText(buildCompressionInput(g, b, nodeByID))},
 		MaxTokens: 1500,
 		Thinking:  "disabled",
@@ -516,20 +557,24 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 	return body, nil
 }
 
+// compressionSystem is the compactor's full system prompt: the §4 body prompt plus
+// the code-owned untrusted-data tail shared with the planner (#124).
+const compressionSystem = compressionSystemPrompt + untrustedDataRules + compactorDataRule
+
 // compressionSystemPrompt is the §4 body prompt.
-const compressionSystemPrompt = `You are compressing a group of **related exploration nodes** into a synthesized conclusion (body), so the planner can quickly understand what this region of the graph has established.
+const compressionSystemPrompt = `You are compressing a group of [interconnected] exploration nodes into one consolidated conclusion (body), so the planner can quickly grasp "what this area has already established".
 
-The input is a connected subgraph:
-- Nodes contain an intent/fact summary, ID, kind (intent/fact), state, and confidence if available.
-- Lineage edges explain which nodes derive from or produce others.
-- Nodes without direct edges may share an upstream intent, supplied as "Shared parent #p". Synthesize what that intent discovered. The shared parent is context, not a member being compressed.
+The input is a connected sub-graph:
+- Nodes: each line is the summary (one sentence) of an intent or a fact, with id, kind (intent/fact), state, and confidence (if any).
+- Relations: lineage edges between nodes (A derived from B / A yields B), explaining how they chain together.
+- If nodes share no direct lineage edge but belong to the same upstream intent (given separately as "common parent #p"), consolidate them as "what this intent (#p) explored" — common parents are only context anchors, not members to compress.
 
-Write the body using these rules:
-1. Synthesize rather than list. Follow causal relationships from facts to intents to conclusions; do not copy every summary.
-2. Preserve distinct conclusions rather than merging them into a vague statement.
-3. Preserve evidence strength. Keep observed/inferred labels; explicitly describe inferred negative or uncertain conclusions as deductions open to verification, not settled facts.
-4. Cite source node IDs after every conclusion, such as (#12,#28), so the planner can recover original nodes.
-5. State only what the input supports. Do not invent judgments or information.
-6. Adapt length to the amount of distinct information, while remaining substantially shorter than the combined input summaries.
+Write the body accordingly:
+1. Synthesize, don't enumerate: follow the relations to chain the causality (which fact spawned which intent, which intent produced which conclusion), telling "what this area of exploration concluded" — do not copy each summary verbatim.
+2. Preserve distinctions: state differing conclusions separately; don't blend them into one vague sentence.
+3. Preserve evidence strength: mark conclusions carrying confidence as observed / inferred; for inferred negative/doubtful conclusions, point out they are only inferences and can be rechecked — don't write them as settled facts.
+4. Include ids: annotate each conclusion with its source node ids (e.g. "…(#12,#28)"), so the planner can restore the original nodes by id.
+5. State positively, write only what the input contains: no speculation, no judgments absent from the input.
+6. Length adapts to content: short when there are few conclusions, long enough when there are many distinct ones — but overall significantly shorter than the sum of all input summaries.
 
-Output only the body in the configured output language.`
+Output only the body text itself.`

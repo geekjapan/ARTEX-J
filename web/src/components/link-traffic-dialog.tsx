@@ -2,7 +2,6 @@
 
 import * as React from "react";
 
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,6 +18,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { Finding, FindingsPage } from "@/lib/types";
+import { t } from "@/i18n";
 
 export function LinkTrafficDialog({
   trafficIds,
@@ -29,7 +29,6 @@ export function LinkTrafficDialog({
   onClose: () => void;
   onBound: () => void;
 }) {
-  const t = useTranslations("linkTraffic");
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<FindingsPage | null>(null);
@@ -68,7 +67,9 @@ export function LinkTrafficDialog({
         selected.finding_id,
         trafficIds.map((traffic_id) => ({ traffic_id })),
       );
-      toast.success(t("boundToast", { count: trafficIds.length, id: selected.finding_id }));
+      toast.success(
+        t("Linked {count} traffic records to vulnerability #{id}", { count: trafficIds.length, id: selected.finding_id }),
+      );
       onBound();
       onClose();
     } catch (e) {
@@ -86,15 +87,19 @@ export function LinkTrafficDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description", { count: trafficIds.length })}</DialogDescription>
+          <DialogTitle>{t("Link to vulnerability")}</DialogTitle>
+          <DialogDescription>
+            {t("Save the {count} selected traffic records as evidence of an existing vulnerability.", {
+              count: trafficIds.length,
+            })}
+          </DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="link-finding-query">{t("findLabel")}</FieldLabel>
+            <FieldLabel htmlFor="link-finding-query">{t("Find vulnerability")}</FieldLabel>
             <Input
               id="link-finding-query"
-              placeholder={t("searchPlaceholder")}
+              placeholder={t("Name / summary / vulnerability class")}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -127,34 +132,36 @@ export function LinkTrafficDialog({
             </Button>
           ))}
           {!data?.items.length ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">{loading ? t("loading") : t("empty")}</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              {loading ? t("Loading…") : t("No matching vulnerabilities; register one first")}
+            </p>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((p) => p - 1)}>
-            {t("prevPage")}
+            {t("Previous")}
           </Button>
-          <span className="text-xs">{t("pageInfo", { page, total: data?.total ?? 0 })}</span>
+          <span className="text-xs">{t("Page {page} · {total} total", { page, total: data?.total ?? 0 })}</span>
           <Button
             variant="outline"
             size="sm"
             disabled={loading || page * 20 >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}
           >
-            {t("nextPage")}
+            {t("Next")}
           </Button>
         </div>
         <p className="text-sm">
           {selected
-            ? t("selected", { id: selected.finding_id ?? "", name: selected.name || selected.vulnclass })
-            : t("selectPrompt")}
+            ? t("Selected: #{id} {name}", { id: selected.finding_id ?? "", name: selected.name || selected.vulnclass })
+            : t("Select a vulnerability")}
         </p>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            {t("cancel")}
+            {t("Cancel")}
           </Button>
           <Button disabled={busy || !selected} onClick={() => void save()}>
-            {busy ? t("saving") : t("confirm")}
+            {busy ? t("Saving…") : t("Link")}
           </Button>
         </DialogFooter>
       </DialogContent>

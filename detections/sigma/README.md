@@ -13,15 +13,10 @@ script — is indexed in [`../README.md`](../README.md).
 
 One rule, one observable fact. Convert them individually or as part of the whole tree.
 
-- **[`artex_enrich_user_agent.yml`](artex_enrich_user_agent.yml)** — *ARTEX Asset Enrichment Probe
-  User-Agent*. Inbound `artex-enrich/1.0` User-Agent from asset enrichment (`enrich/enrich.go`).
-  Target-side, supporting indicator. `level: high`.
-- **[`artex_selfupdate_egress.yml`](artex_selfupdate_egress.yml)** — *ARTEX Self-Update Egress
-  User-Agent*. Outbound `artex-selfupdate` User-Agent from the self-update routine
-  (`selfupdate/github.go`). Host/forensic egress indicator. `level: medium`.
 - **[`artex_guard_audit_framing.yml`](artex_guard_audit_framing.yml)** — *ARTEX Platform Guard
   Audit-Log Framing*. The platform-guard control marker written to the audit log on a blocked tool
-  call (`guard/guard.go`). Host/forensic indicator. `level: high`.
+  call (`guard/guard.go`), plus the legacy hyphen form older builds wrote. Host/forensic indicator.
+  `level: high`.
 - **[`artex_recording_proxy_ca.yml`](artex_recording_proxy_ca.yml)** — *ARTEX Recording-Proxy MITM CA
   Certificate Artifact*. Creation of the recording proxy's MITM CA file under the
   `_ca/mitmproxy-ca-cert.pem` layout (`traffic/traffic.go`). Host/forensic artifact; the bare filename
@@ -33,18 +28,10 @@ One rule, one observable fact. Convert them individually or as part of the whole
 ## Correlation rules (behaviour) — [`correlation/`](correlation/)
 
 Static strings can be changed; behaviour is harder to hide. These Sigma **correlation** rules encode the
-behaviour-based layer of the defense guide (sections 4.1–4.2 and 4.4). Each references an atomic rule
+behaviour-based layer of the defense guide (section 4.2). Each references an atomic rule
 above by its `id`, so **convert the whole `sigma/` tree, not a single correlation file**, or the
 reference will not resolve (the [Sigma test](../tests/sigma/) asserts exactly this dependency).
 
-- **[`correlation/artex_enrich_scan_velocity.yml`](correlation/artex_enrich_scan_velocity.yml)** —
-  *Enrichment Scan Velocity*. A burst of `artex-enrich/1.0` probes from one source in a short window
-  (enrichment runs at concurrency 4 with no rate limit) — the velocity the single-request rule misses.
-  `event_count`, `level: high`.
-- **[`correlation/artex_enrich_fanout.yml`](correlation/artex_enrich_fanout.yml)** — *Enrichment
-  Fan-Out*. One source carrying the enrichment User-Agent to many *distinct* hosts: machine-speed breadth
-  across an asset list, where the distinct-host count, not request volume, is the tell. `value_count`,
-  `level: high`.
 - **[`correlation/artex_guard_block_burst.yml`](correlation/artex_guard_block_burst.yml)** —
   *Guard-Block Burst*. Repeated platform-guard control markers on one host — an actively engaged ARTEX
   run tripping its own guard, not a document that merely quotes the marker. `event_count`, `level: high`.
@@ -61,8 +48,10 @@ cannot be grounded in ARTEX source.
 
 ## Scope and honesty — read before deploying
 
-- **Static indicators can be changed.** An operator can set a different User-Agent or clean up the CA
-  file, so the absence of an atomic indicator does **not** mean safety. The durable signal is the
+- **Static indicators can be changed.** An operator can rebuild with a different marker or clean up the CA
+  file, so the absence of an atomic indicator does **not** mean safety. The former enrichment and
+  self-update User-Agents (`artex-enrich/1.0`, `artex-selfupdate`) are no longer emitted by current source
+  (legacy, older builds only), so their rules were retired. The durable signal is the
   behaviour the `correlation/` rules key on — one source chaining recon → enumeration → probing →
   auth/injection attempts, adapting to responses, running without pause.
 - **The destructive-command rule is generic hunting.** It mirrors ARTEX's guard deny list, but the same
@@ -73,7 +62,7 @@ cannot be grounded in ARTEX source.
   a suspected host, so they ship in the [indicator CSV](../indicators/) and the
   [host-triage script](../triage/) rather than as noisy rules.
 - **`logsource` and field names are generic.** The rules use generic `category`/`product` log sources and
-  field names (`cs-user-agent`, `CommandLine`, `TargetFilename`). Map them to your product's schema with a
+  field names (`CommandLine`, `TargetFilename`). Map them to your product's schema with a
   pipeline (`-p`) at convert time; see the backend notes below.
 
 ## Validate and convert
@@ -98,7 +87,7 @@ sigma convert -t splunk --without-pipeline detections/sigma/
 
 Backends vary in correlation support, so the `-t` choice matters: Splunk, Elasticsearch EQL, and Grafana
 Loki convert the whole tree, while Elasticsearch Lucene, OpenSearch, and the Microsoft `kusto` backend
-convert the five atomic rules only (express the window natively in the product). The measured per-backend
+convert the three atomic rules only (express the window natively in the product). The measured per-backend
 matrix and the `--without-pipeline` / `-p` field-mapping notes are in [`../README.md`](../README.md), and
 they are reproduced by [`../tests/sigma_backends/`](../tests/sigma_backends/).
 

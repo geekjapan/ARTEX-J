@@ -163,6 +163,7 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 	return out, nil
 }
 
+// intentSummaryOf extracts the summary from the intent payload so the deletion notification has a record before the intent node disappears (hard delete).
 func intentSummaryOf(n *db.Node) string {
 	if n == nil {
 		return ""
@@ -214,7 +215,12 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 		t.Notify()
 		out.State = "open"
 	case "cancel":
-
+		// Deletion supports two modes:
+		//   soft (default, soft delete): the intent moves to state='deleted', the deletion
+		//     reason goes into the delete_reason field; the intent node and all outputs/lineage are kept, and no extra fact is hung on the graph.
+		//   hard (hard delete): physically deletes the intent and the exclusive descendants "supported only by it" (cascading to leaves),
+		//     avoiding orphaned data; shared nodes, goals, and the task root fact are kept.
+		// Both modes use the cancelled trigger to inform the planner (intent content + deletion reason) so it can replan accordingly.
 		if node.State != "running" && node.State != "paused" && node.State != "open" {
 			return out, fmt.Errorf(errIntentCtrlOnlyDeletable)
 		}
@@ -236,7 +242,7 @@ func (s *Server) applyIntentControl(ctx context.Context, t *Task, iid int64, act
 			s.cancelWorkerSide(t.ID, t.ExpID, iid)
 			t.NotifyCancelled(iid, summary, reason)
 			out.Deleted = &cleanup
-			out.State = ""
+			out.State = "" // node deleted; the frontend removes it from the list via Deleted
 		} else {
 			if _, err := t.Store.SoftDeleteIntent(iid, reason); err != nil {
 				return out, err

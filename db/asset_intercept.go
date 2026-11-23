@@ -9,12 +9,12 @@ import "time"
 type AssetInterceptRule struct {
 	ID      int64  `json:"id"`
 	Enabled bool   `json:"enabled"`
-	Kind    string `json:"kind"`
+	Kind    string `json:"kind"` // exact_domain|exact_ip|exact_url|fuzzy_domain|fuzzy_ip|fuzzy_url|cidr
 	Pattern string `json:"pattern"`
 	Note    string `json:"note"`
 	Builtin bool   `json:"builtin"`
-	// Action applies only to task rules: 'block' denies and 'allow' defines an allowlist. Global rules
-	// have no action column and always block.
+	// Action is only used by task-level rules: 'block'=intercept, 'allow'=allow (whitelist).
+	// Global rules (asset_intercept_rules) do not have this column; it is always empty and treated as intercept.
 	Action    string    `json:"action,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

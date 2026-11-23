@@ -35,15 +35,15 @@ func constraintBlock(ts *db.ExplorationStore) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n[Operation constraints (highest priority, overriding all exploration and scope-expansion heuristics below; check before generating each intent or taking each action, and do not proceed if it violates a constraint)]:")
+	b.WriteString("\n\n[Operation constraints (highest priority, above every exploration/expansion heuristic below; before generating any intent or executing any action you must first self-check for violations — if it violates a constraint, do not proceed)]:")
 	if len(allow) > 0 {
 		b.WriteString("\nAllowed operations:\n")
 		b.WriteString(strings.Join(allow, "\n"))
 	}
 	if len(deny) > 0 {
-		b.WriteString("\nProhibited operations:\n")
+		b.WriteString("\nForbidden operations:\n")
 		b.WriteString(strings.Join(deny, "\n"))
 	}
-	b.WriteString("\n(Discovering a new target, port, or host outside these constraints does not authorize action. Unless it is within the allowed scope above, record an out-of-scope fact and skip it; do not derive intents or perform actions against it.)")
+	b.WriteString("\n(Discovering a new target/port/host outside the constraints does not grant authorization: unless it falls within the allowed range above, record it as an out-of-scope fact and skip it — do not spawn intents or execute actions for it.)")
 	return b.String()
 }

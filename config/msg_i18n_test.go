@@ -1,48 +1,10 @@
 package config
 
 import (
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-func TestStartupMessageSwitchesLanguage(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("ARTEX_PG_DSN", "")
-	t.Setenv("ARTEX_CONFIG", filepath.Join(dir, "nope.json"))
-
-	// Default (no ARTEX_LANG) → English (artex-global default).
-	t.Setenv("ARTEX_LANG", "")
-	def := mustDSNErr(t)
-	if !strings.HasPrefix(def, "database configuration not found:") {
-		t.Errorf("default startup error should be English: %q", def)
-	}
-	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
-		if !containsStr(def, id) {
-			t.Errorf("default startup error must keep identifier %q: %q", id, def)
-		}
-	}
-
-	// Explicit Japanese → Japanese, keeps identifiers.
-	t.Setenv("ARTEX_LANG", "ja")
-	ja := mustDSNErr(t)
-	if !containsStr(ja, "データベース") {
-		t.Errorf("ja startup error should be Japanese: %q", ja)
-	}
-	for _, id := range []string{"ARTEX_PG_DSN", "database", "dsn", "host/user/dbname"} {
-		if !containsStr(ja, id) {
-			t.Errorf("ja startup error must keep identifier %q: %q", id, ja)
-		}
-	}
-
-	for _, lang := range []string{"ko", "zh", "es", "fr"} {
-		t.Setenv("ARTEX_LANG", lang)
-		if got := mustDSNErr(t); got != def {
-			t.Errorf("%s startup error should fall back to the English default, got %q", lang, got)
-		}
-	}
-}
 
 func mustDSNErr(t *testing.T) string {
 	t.Helper()

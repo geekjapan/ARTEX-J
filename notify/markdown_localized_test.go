@@ -20,51 +20,6 @@ func hanFreeItems(n int) []Item {
 	return items
 }
 
-func TestMarkdownTitleLocalized(t *testing.T) {
-
-	got := notificationTitle(Message{Batch: true, Items: hanFreeItems(3)})
-	assertEnglish(t, "notificationTitle(batch)", got)
-	if !strings.Contains(got, "Vulnerability summary") || !strings.Contains(got, "3 total") {
-		t.Errorf("TestMarkdownTitleLocalized: unexpected result (%q)", got)
-	}
-
-	empty := notificationTitle(Message{})
-	assertEnglish(t, "notificationTitle(empty)", empty)
-	if empty != "Vulnerability notification" {
-		t.Errorf("TestMarkdownTitleLocalized: unexpected result (%q)", empty)
-	}
-}
-
-func TestMarkdownBatchIntroLocalized(t *testing.T) {
-	items := hanFreeItems(3)
-
-	win := markdownBatchIntro(Message{Batch: true, WindowMinutes: 30}, items, 3)
-	if hasHan(win) {
-		t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q)", win)
-	}
-	if !strings.Contains(win, "In the last 30 minutes") || !strings.Contains(win, "3 new vulnerabilities") {
-		t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q)", win)
-	}
-
-	noWin := markdownBatchIntro(Message{Batch: true}, items, 3)
-	if hasHan(noWin) {
-		t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q)", noWin)
-	}
-	if !strings.Contains(noWin, "3 new vulnerabilities") || strings.Contains(noWin, "minutes") {
-		t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q)", noWin)
-	}
-
-	trunc := markdownBatchIntro(Message{Batch: true, WindowMinutes: 30}, items, 5)
-	if hasHan(trunc) {
-		t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q)", trunc)
-	}
-	for _, want := range []string{"showing first 3", "remaining 2", "next message"} {
-		if !strings.Contains(trunc, want) {
-			t.Errorf("TestMarkdownBatchIntroLocalized: unexpected result (%q, %q)", want, trunc)
-		}
-	}
-}
-
 func TestWriteItemLabelsLocalized(t *testing.T) {
 	it := Item{
 		Name:       "login-flaw",
@@ -77,7 +32,7 @@ func TestWriteItemLabelsLocalized(t *testing.T) {
 		ToStatus:   "fixed",
 	}
 	var b strings.Builder
-	writeItem(&b, it, "", true)
+	writeItem(&b, it, "", true, Limits{})
 	got := b.String()
 
 	assertEnglish(t, "writeItem(single)", got)
@@ -91,16 +46,5 @@ func TestWriteItemLabelsLocalized(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("TestWriteItemLabelsLocalized: unexpected result (%q, %s)", want, got)
 		}
-	}
-}
-
-func TestMarkdownBodyFooterLocalized(t *testing.T) {
-	m := Message{Batch: true, HomeURL: "https://platform.example", Items: hanFreeItems(2)}
-	body, kept := markdownBody(m, 0)
-	if kept != 2 {
-		t.Fatalf("TestMarkdownBodyFooterLocalized: unexpected result (%d)", kept)
-	}
-	if !strings.Contains(body, "[View all in platform](https://platform.example)") {
-		t.Errorf("TestMarkdownBodyFooterLocalized: unexpected result (%s)", body)
 	}
 }

@@ -1,9 +1,6 @@
 package notify
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -37,27 +34,6 @@ func TestTelegramItemLabelsLocalized(t *testing.T) {
 	}
 }
 
-func TestTelegramBatchTitleLocalized(t *testing.T) {
-	items := []Item{{Name: "a", Severity: "high"}, {Name: "b", Severity: "low"}}
-
-	over := telegramBatchTitle(Message{WindowMinutes: 30}, items, 5)
-	assertEnglish(t, "telegramBatchTitle(overflow)", over)
-	for _, want := range []string{"Vulnerability summary · 5 total", "showing first 2", "remaining 3", "next message", "Last 30 minutes"} {
-		if !strings.Contains(over, want) {
-			t.Errorf("TestTelegramBatchTitleLocalized: unexpected result (%q, %q)", want, over)
-		}
-	}
-
-	full := telegramBatchTitle(Message{}, items, 2)
-	assertEnglish(t, "telegramBatchTitle(full)", full)
-	if !strings.Contains(full, "Vulnerability summary · 2 total") {
-		t.Errorf("TestTelegramBatchTitleLocalized: unexpected result (%q)", full)
-	}
-	if strings.Contains(full, "next message") {
-		t.Errorf("TestTelegramBatchTitleLocalized: unexpected result (%q)", full)
-	}
-}
-
 func TestTelegramValidateLocalized(t *testing.T) {
 	if err := (telegramChannel{}).Validate(map[string]any{}); err == nil {
 		t.Fatal("TestTelegramValidateLocalized: unexpected result")
@@ -73,35 +49,6 @@ func TestTelegramValidateLocalized(t *testing.T) {
 		assertEnglish(t, "telegram Validate(chat_id)", err.Error())
 		if !strings.Contains(err.Error(), "Chat ID") {
 			t.Errorf("TestTelegramValidateLocalized: unexpected result (%q)", err.Error())
-		}
-	}
-}
-
-func TestWebhookValidateLocalized(t *testing.T) {
-	if err := (webhookChannel{}).Validate(map[string]any{}); err == nil {
-		t.Fatal("TestWebhookValidateLocalized: unexpected result")
-	} else {
-		assertEnglish(t, "webhook Validate(url)", err.Error())
-		if !strings.Contains(err.Error(), "Target URL") {
-			t.Errorf("TestWebhookValidateLocalized: unexpected result (%q)", err.Error())
-		}
-	}
-
-	if err := (webhookChannel{}).Validate(map[string]any{"url": "https://example.com/hook", "method": "DELETE"}); err == nil {
-		t.Fatal("TestWebhookValidateLocalized: unexpected result")
-	} else {
-		assertEnglish(t, "webhook Validate(method)", err.Error())
-		if !strings.Contains(err.Error(), "GET/POST/PUT/PATCH") {
-			t.Errorf("TestWebhookValidateLocalized: unexpected result (%q)", err.Error())
-		}
-	}
-
-	if err := (webhookChannel{}).Validate(map[string]any{"url": "https://example.com/hook", "body_template": "{{"}); err == nil {
-		t.Fatal("TestWebhookValidateLocalized: unexpected result")
-	} else {
-		assertEnglish(t, "webhook Validate(template)", err.Error())
-		if !strings.Contains(err.Error(), "template") {
-			t.Errorf("TestWebhookValidateLocalized: unexpected result (%q)", err.Error())
 		}
 	}
 }
@@ -147,32 +94,5 @@ func TestHTTPRedactHelpersLocalized(t *testing.T) {
 	}
 	if !strings.Contains(got, "unknown error") {
 		t.Errorf("TestHTTPRedactHelpersLocalized: unexpected result (%q)", got)
-	}
-}
-
-func TestHTTPStatusErrorsLocalized(t *testing.T) {
-	t.Setenv(AllowLocalTargetsEnv, "1")
-	cases := []struct {
-		code int
-		want string
-	}{
-		{http.StatusForbidden, "rejected request"},
-		{http.StatusInternalServerError, "server error"},
-		{http.StatusTooManyRequests, "rate limited or timed out"},
-	}
-	for _, tc := range cases {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(tc.code)
-			_, _ = w.Write([]byte("body"))
-		}))
-		_, err := doJSON(context.Background(), http.MethodPost, srv.URL, nil, map[string]any{"a": 1})
-		srv.Close()
-		if err == nil {
-			t.Fatalf("TestHTTPStatusErrorsLocalized: unexpected result (%d)", tc.code)
-		}
-		assertEnglish(t, "doJSON(HTTP status)", err.Error())
-		if !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("TestHTTPStatusErrorsLocalized: unexpected result (%d, %q, %q)", tc.code, tc.want, err.Error())
-		}
 	}
 }

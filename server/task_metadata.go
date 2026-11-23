@@ -17,7 +17,7 @@ const (
 
 const (
 	errTaskMetaRequestTooLarge = "The request body is too large"
-	errTaskMetaNoFields        = "You must provide either name or pinned"
+	errTaskMetaNoFields        = "at least one of name, pinned, plan_quiet_mode or target_gate must be provided"
 	errTaskMetaNameEmpty       = "The task name cannot be empty"
 
 	errTaskMetaNameTooLongFmt = "A task name can be at most %d characters"
@@ -33,10 +33,12 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTaskMetadataRequestSize)
 	var request struct {
-		Name   *string `json:"name"`
-		Pinned *bool   `json:"pinned"`
+		Name          *string `json:"name"`
+		Pinned        *bool   `json:"pinned"`
+		PlanQuietMode *bool   `json:"plan_quiet_mode"`
+		TargetGate    *bool   `json:"target_gate"`
 	}
-	if err := decode(r, &request); err != nil {
+	if err := decode(w, r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, errTaskMetaRequestTooLarge)
@@ -45,7 +47,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if request.Name == nil && request.Pinned == nil {
+	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil {
 		writeErr(w, http.StatusBadRequest, errTaskMetaNoFields)
 		return
 	}
@@ -61,7 +63,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned})
+	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

@@ -22,7 +22,7 @@ type ChatMentionPage struct {
 	NextCursor string        `json:"next_cursor,omitempty"`
 }
 
-var ErrInvalidChatMentionCursor = errors.New("Invalid page position; search again")
+var ErrInvalidChatMentionCursor = errors.New("invalid pagination cursor, please search again")
 
 type chatMentionCursor struct {
 	ID    int64  `json:"id"`
@@ -52,7 +52,7 @@ func (d *DB) SearchChatMentions(ctx context.Context, kind, query string) ([]Chat
 func (d *DB) SearchChatMentionsPage(ctx context.Context, kind, query, cursor string) (ChatMentionPage, error) {
 	page := ChatMentionPage{Items: make([]ChatMention, 0)}
 	if kind != "" && !ValidChatMentionKind(kind) {
-		return page, fmt.Errorf("Unsupported reference type")
+		return page, fmt.Errorf("unsupported mention kind")
 	}
 	var after chatMentionCursor
 	if cursor != "" {

@@ -5,13 +5,20 @@ import (
 	"time"
 )
 
+// LLM retry policy: the global "attempts + interval" configuration for the five retry
+// layers; see the LLM retry design doc.
+// Stored as one JSON value in the settings table — it is one machine-wide runtime knob,
+// not worth its own table; reads fall back to built-in defaults, so a missing key
+// (fresh database / never configured) behaves exactly like the hard-coded-constant era.
+
 const settingLLMRetryPolicy = "llm_retry_policy"
 
 // RetryRule is one layer's knob pair. The zero value means "unset":
 //
-// Attempts: 0 inherits the default, -1 disables retries, positive values set the count. IntervalMS:
-// 0 retains the layer's strategy (usually exponential backoff), positive values use fixed
-// milliseconds. -1 distinguishes disabled from unconfigured.
+//	Attempts   0 = use the built-in default attempts; -1 = disable this layer's retry; >0 = use this value
+//	IntervalMS 0 = keep this layer's original interval policy (usually exponential backoff); >0 = use this fixed millisecond interval
+//
+// -1 means "explicitly off" rather than "0 attempts", because 0 is already taken by "unset".
 type RetryRule struct {
 	Attempts   int `json:"attempts"`
 	IntervalMS int `json:"interval_ms"`
@@ -71,23 +78,20 @@ func (o RetryOverride) Clamped() RetryOverride {
 	return o
 }
 
-// LLMRetryPolicy holds five retry layers. Profiles can override per-request Connect/Empty/Stream
-// settings; Breaker and Intent remain process-wide.
+// LLMRetryPolicy holds the five-layer retry configuration. Connect/Empty/Stream are the
+// per-request layers (a profile may override them, see LLMProfile.Retry);
+// Breaker and Intent are process-wide by nature and live only here.
 type LLMRetryPolicy struct {
-	// Connect retries SDK connection resets, timeouts, 429, and 5xx before streaming. Default: 3
-	// attempts with exponential backoff.
+	// Connect: SDK connect retry (connection reset/timeout/429/5xx, before the stream starts). Default 3 attempts, exponential backoff.
 	Connect RetryRule `json:"connect"`
-	// Empty retries completed responses without content blocks (openai format only). Default: 2 attempts
-	// with exponential backoff.
+	// Empty: SDK empty-response retry (completed but no content block, openai format only). Default 2 attempts, exponential backoff.
 	Empty RetryRule `json:"empty"`
-	// Stream retries same-provider disconnects before delivering output. Default: 2 attempts,
-	// exponential backoff from 0.5s capped at 4s.
+	// Stream: same-provider safe-window retry (replay of a broken stream before output was delivered). Default 2 attempts, exponential from 0.5s (capped at 4s).
 	Stream RetryRule `json:"stream"`
-	// Breaker attempts count consecutive transient failures before opening (default 3; -1 disables
-	// transient-failure trips). Hard failures still trip immediately. IntervalMS sets cooldown; zero
-	// uses 1/5/30-minute tiers.
+	// Breaker: rotation breaker. Attempts=consecutive transient failures before tripping (default 3; -1=never trip on
+	// transient failures; hard failures like insufficient balance/invalid key still trip immediately); IntervalMS=fixed cooldown (0=default 1/5/30min ladder).
 	Breaker RetryRule `json:"breaker"`
-	// Intent reruns the entire intent after model_error. Default: 2 attempts with a fixed 3s interval.
+	// Intent: full-intent rerun after a worker ends with model_error. Default 2 attempts, fixed 3s.
 	Intent RetryRule `json:"intent"`
 }
 

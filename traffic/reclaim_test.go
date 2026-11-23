@@ -23,14 +23,14 @@ func bulkRecord(tr *Traffic, host string, n, size int) {
 func TestNewIndexEnablesIncrementalVacuum(t *testing.T) {
 	tr, _ := openTraffic(t)
 	if !tr.incrementalVacuum {
-		t.Fatal("new index database lacks incremental vacuum")
+		t.Fatal("newly created index database did not enable incremental vacuum")
 	}
 	var mode int
 	if err := tr.DB().QueryRow(`PRAGMA auto_vacuum`).Scan(&mode); err != nil {
 		t.Fatal(err)
 	}
 	if mode != autoVacuumIncremental {
-		t.Fatalf("auto_vacuum=%d, expected %d", mode, autoVacuumIncremental)
+		t.Fatalf("auto_vacuum=%d, want %d", mode, autoVacuumIncremental)
 	}
 }
 
@@ -45,17 +45,17 @@ func TestDeleteReclaimsIndexSpace(t *testing.T) {
 	bulkRecord(tr, host, 30, 200*1024)
 	grown := tr.indexBytes()
 	if grown < 5<<20 {
-		t.Fatalf("index has only %d bytes; sample too small to verify reclamation", grown)
+		t.Fatalf("index is only %d bytes, not enough sample to verify reclamation", grown)
 	}
 
 	if n, err := tr.DeleteHostsExact([]string{host}); err != nil || n != 30 {
-		t.Fatalf("DeleteHostsExact=(%d,%v), expected (30,nil)", n, err)
+		t.Fatalf("DeleteHostsExact=(%d,%v), want (30,nil)", n, err)
 	}
-	tr.reaping.Wait()
+	tr.reaping.Wait() // reclamation proceeds in background chunks
 
 	after := tr.indexBytes()
 	if after > grown/4 {
-		t.Fatalf("index retains %d bytes after deletion (previously %d); space not returned to filesystem", after, grown)
+		t.Fatalf("index still occupies %d bytes after deletion (was %d before); space was not returned to the filesystem", after, grown)
 	}
 	// A handful of pages incremental_vacuum could not move to the end of the file
 	// is a normal residual; the ~1500 that the deletion freed must be gone.
@@ -64,7 +64,7 @@ func TestDeleteReclaimsIndexSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if free > 64 {
-		t.Fatalf("%d free pages remain unreclaimed", free)
+		t.Fatalf("%d free pages still not reclaimed", free)
 	}
 }
 
@@ -74,7 +74,7 @@ func TestDeleteReclaimsIndexSpace(t *testing.T) {
 func TestReclaimMergesFTSTombstones(t *testing.T) {
 	tr, _ := openTraffic(t)
 	if !tr.fts {
-		t.Skip("driver does not support FTS5")
+		t.Skip("driver does not have FTS5 enabled")
 	}
 	// Deleted in batches, which is what leaves tombstones spread over many
 	// segments rather than emptying the index in one shot.
@@ -82,7 +82,7 @@ func TestReclaimMergesFTSTombstones(t *testing.T) {
 		host := fmt.Sprintf("fts%d.example.com", round)
 		for i := 0; i < 20; i++ {
 			tr.record(newFlow(host, "GET", fmt.Sprintf("/p/%d", i), nil,
-				[]byte(strings.Repeat("secret token 日本語の本文 padding ", 200))))
+				[]byte(strings.Repeat("secret token chinese body padding ", 200))))
 		}
 		if _, err := tr.DeleteHostsExact([]string{host}); err != nil {
 			t.Fatal(err)
@@ -98,11 +98,11 @@ func TestReclaimMergesFTSTombstones(t *testing.T) {
 		t.Fatal(err)
 	}
 	if exchanges != 0 {
-		t.Fatalf("%d traffic records remain", exchanges)
+		t.Fatalf("%d exchanges still left", exchanges)
 	}
 	// A fully merged, empty contentless index keeps only its structure rows.
 	if segments > 8 {
-		t.Fatalf("full-text index retains %d segment rows; tombstones not compacted", segments)
+		t.Fatalf("full-text index has %d leftover segment rows; tombstones were not merged and reclaimed", segments)
 	}
 }
 
@@ -134,15 +134,15 @@ func TestReclaimOnLegacyIndexIsHarmless(t *testing.T) {
 	}
 	t.Cleanup(func() { tr.Close() })
 	if tr.incrementalVacuum {
-		t.Fatal("legacy database must not report incremental vacuum")
+		t.Fatal("legacy database must not report incremental vacuum as enabled")
 	}
 
 	const host = "legacy.example.com"
 	bulkRecord(tr, host, 8, 200*1024)
 	if n, err := tr.DeleteHostsExact([]string{host}); err != nil || n != 8 {
-		t.Fatalf("DeleteHostsExact=(%d,%v), expected (8,nil)", n, err)
+		t.Fatalf("DeleteHostsExact=(%d,%v), want (8,nil)", n, err)
 	}
-	tr.reaping.Wait()
+	tr.reaping.Wait() // must converge, not get stuck inside the budget
 
 	// The freelist stays populated: that is the whole reason a compaction entry
 	// point is needed for pre-existing databases.
@@ -151,7 +151,7 @@ func TestReclaimOnLegacyIndexIsHarmless(t *testing.T) {
 		t.Fatal(err)
 	}
 	if free == 0 {
-		t.Fatal("legacy database reclaimed free pages; test did not construct a legacy database")
+		t.Fatal("the legacy database actually reclaimed free pages; the test did not really build a legacy database")
 	}
 }
 
@@ -176,7 +176,7 @@ func TestDeleteAllPurgesAndCompacts(t *testing.T) {
 	}
 	grown := tr.indexBytes()
 	if grown < 5<<20 {
-		t.Fatalf("index has only %d bytes; sample too small", grown)
+		t.Fatalf("index is only %d bytes, not enough sample", grown)
 	}
 
 	deleted, reclaimed, err := tr.DeleteAll()
@@ -184,15 +184,15 @@ func TestDeleteAllPurgesAndCompacts(t *testing.T) {
 		t.Fatalf("DeleteAll: %v", err)
 	}
 	if deleted != 22 {
-		t.Fatalf("deleted=%d, expected 22", deleted)
+		t.Fatalf("deleted=%d, want 22", deleted)
 	}
 	tr.reaping.Wait()
 
 	if reclaimed < grown/2 {
-		t.Fatalf("reclaimed only %d bytes (index before deletion %d)", reclaimed, grown)
+		t.Fatalf("only %d bytes reclaimed (index was %d before deletion)", reclaimed, grown)
 	}
 	if after := tr.indexBytes(); after > grown/8 {
-		t.Fatalf("index retains %d bytes after clearing (previously %d)", after, grown)
+		t.Fatalf("index still occupies %d bytes after the purge (was %d before)", after, grown)
 	}
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM exchanges`,
@@ -204,16 +204,16 @@ func TestDeleteAllPurgesAndCompacts(t *testing.T) {
 			t.Fatal(err)
 		}
 		if c != 0 {
-			t.Fatalf("%s = %d, expected 0", q, c)
+			t.Fatalf("%s = %d, want 0", q, c)
 		}
 	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
-		t.Fatalf("orphaned legacy host directory was not removed: %v", err)
+		t.Fatalf("orphaned legacy host directory not cleaned up: %v", err)
 	}
 	// Recording must keep working against the freshly rewritten file.
-	tr.record(newFlow("d.example.com", "GET", "/after", nil, []byte("Recording works after clearing")))
+	tr.record(newFlow("d.example.com", "GET", "/after", nil, []byte("recording still works after the purge")))
 	if n, err := tr.Count(); err != nil || n != 1 {
-		t.Fatalf("after clearing Count=(%d,%v), expected (1,nil)", n, err)
+		t.Fatalf("after the purge Count=(%d,%v), want (1,nil)", n, err)
 	}
 }
 
@@ -233,7 +233,7 @@ func TestDeleteAllConvertsLegacyIndex(t *testing.T) {
 	}
 	t.Cleanup(func() { tr.Close() })
 	if tr.incrementalVacuum {
-		t.Fatal("legacy database must not report incremental vacuum")
+		t.Fatal("legacy database must not report incremental vacuum as enabled")
 	}
 
 	bulkRecord(tr, "legacy.example.com", 10, 200*1024)
@@ -241,7 +241,7 @@ func TestDeleteAllConvertsLegacyIndex(t *testing.T) {
 		t.Fatalf("DeleteAll: %v", err)
 	}
 	if !tr.incrementalVacuum {
-		t.Fatal("legacy database not converted to incremental vacuum after clearing")
+		t.Fatal("legacy database not converted to incremental vacuum mode after the purge")
 	}
 
 	// The converted database now reclaims on an ordinary host deletion.
@@ -252,6 +252,6 @@ func TestDeleteAllConvertsLegacyIndex(t *testing.T) {
 	}
 	tr.reaping.Wait()
 	if after := tr.indexBytes(); after > grown/4 {
-		t.Fatalf("normal deletion after conversion did not reclaim space: %d bytes (previously %d)", after, grown)
+		t.Fatalf("ordinary deletion still did not reclaim after conversion: %d bytes (was %d before)", after, grown)
 	}
 }

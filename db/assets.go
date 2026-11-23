@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// =====================================================================
+// Unified assets table
+// =====================================================================
+
 // Asset is a row in the assets table.
 type Asset struct {
 	ID         int64   `json:"id"`
@@ -156,19 +160,40 @@ func calcCSegment(ipStr string) string {
 	return ipnet.String()
 }
 
-// normalizeURL lowercases scheme and host, strips trailing slash from bare roots.
+// normalizeURL lowercases scheme and host, drops userinfo (credentials must
+// never reach assets.url), and strips trailing slash from bare roots.
 func normalizeURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		return stripURLUserinfo(raw)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
+	u.User = nil
 	s := u.String()
 	if strings.HasSuffix(s, "/") && u.Path == "/" && u.RawQuery == "" {
 		s = strings.TrimSuffix(s, "/")
 	}
 	return s
+}
+
+// stripURLUserinfo removes scheme://userinfo@ when url.Parse cannot. The
+// userinfo is the span before the last @ that still sits in the authority.
+func stripURLUserinfo(raw string) string {
+	i := strings.Index(raw, "://")
+	if i < 0 {
+		return raw
+	}
+	rest := raw[i+3:]
+	authEnd := len(rest)
+	if j := strings.IndexAny(rest, "/?#"); j >= 0 {
+		authEnd = j
+	}
+	at := strings.LastIndex(rest[:authEnd], "@")
+	if at < 0 {
+		return raw
+	}
+	return raw[:i+3] + rest[at+1:]
 }
 
 // parseURL extracts domain, port, service_name from a URL.
@@ -215,7 +240,9 @@ func marshalStringArray(items []string) string {
 	}
 	escaped := make([]string, len(items))
 	for i, s := range items {
-		escaped[i] = `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+		s = strings.ReplaceAll(s, `\`, `\\`)
+		s = strings.ReplaceAll(s, `"`, `\"`)
+		escaped[i] = `"` + s + `"`
 	}
 	return "{" + strings.Join(escaped, ",") + "}"
 }
@@ -313,8 +340,8 @@ func ValidateAssetIP(value string) error {
 		return nil
 	}
 	return fmt.Errorf(
-		"%w: ip must be an IPv4/IPv6 address, got %q. For hostnames use type=subdomain and the domain field; "+
-			"to register an address, resolve its A/AAAA records first and put the resolved address in ip",
+		"%w: ip must be an IPv4/IPv6 address, got %q. If this is a hostname, use type=subdomain and fill the domain field instead; "+
+			"if you really need to register the address, resolve its A/AAAA records first, then fill ip with the resolved address",
 		ErrAssetIPInvalid, value)
 }
 

@@ -210,7 +210,7 @@ elif not extra:
 
 
 print("== 4/5  the guard marker is preserved verbatim ==")
-MARKER = "[ARTEX platform control - not target defense]"
+MARKER = "[ARTEX platform control, not target defense]"
 csv_has = any(r["value"] == MARKER for r in csv_rows)
 misp_has = MARKER in actual_values
 if csv_has and misp_has:

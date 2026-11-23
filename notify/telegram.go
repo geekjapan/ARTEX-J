@@ -9,32 +9,45 @@ import (
 	"strings"
 )
 
-// telegramTextLimit is Telegram's sendMessage character limit.
+// telegramTextLimit is the text field limit (in characters) of Telegram
+// sendMessage.
 const telegramTextLimit = 4096
 
-// telegramChannel uses URL-path authentication and HTML parsing. HTML needs fewer escapes than MarkdownV2. Check the ok field even for HTTP 200 responses.
+// telegramChannel implements the Telegram Bot API.
+//
+// Platform traits:
+//   - Authentication lives entirely in the URL path (/bot<token>/sendMessage);
+//     no signing needed.
+//   - Uses HTML parse mode instead of MarkdownV2: MarkdownV2 requires escaping
+//     18 characters `_*[]()~`>#+-=|{}.!` and missing a single one gets the whole
+//     message rejected; HTML only requires escaping & < >.
+//   - Business errors likewise hide inside HTTP 200, detected via the ok field.
 type telegramChannel struct{}
 
 func (telegramChannel) Kind() string { return KindTelegram }
 
+// Telegram allows about 1 message/second in private chats and 20 messages/minute
+// in groups. Take the conservative value.
 func (telegramChannel) DefaultRatePerMin() int { return 20 }
 
-// Bot Token is secret; chat_id identifies the recipient and is not a credential.
+// The Bot Token is the full credential; chat_id is just the recipient, not a
+// secret (having it without the Token does not let you send messages).
 func (telegramChannel) SecretKeys() []string { return []string{"bot_token"} }
 
-// Changing base_url changes where the token is sent and requires an explicit token choice.
+// base_url decides which API endpoint the Token is sent to (e.g. a self-hosted
+// reverse proxy); changing it requires re-declaring the Token.
 func (telegramChannel) DestinationKeys() []string { return []string{"base_url"} }
 
 func (telegramChannel) Validate(cfg map[string]any) error {
 	if cfgString(cfg, "bot_token") == "" {
-		return errors.New("Bot Token is required")
+		return errors.New("missing Bot Token")
 	}
 	if cfgString(cfg, "chat_id") == "" {
-		return errors.New("Chat ID is required")
+		return errors.New("missing Chat ID")
 	}
 	if base := cfgString(cfg, "base_url"); base != "" {
 		if err := validateHTTPURL(base); err != nil {
-			return fmt.Errorf("Invalid API URL: %w", err)
+			return fmt.Errorf("invalid API URL: %w", err)
 		}
 	}
 	return nil
@@ -65,18 +78,23 @@ func (c telegramChannel) Send(ctx context.Context, cfg map[string]any, m Message
 		Description string `json:"description"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return 0, fmt.Errorf("Telegram Failed to parse response: %w (%s)", err, snippet(raw))
+		return 0, fmt.Errorf("failed to parse Telegram response: %w (%s)", err, snippet(raw))
 	}
 	if res.OK {
 		return kept, nil
 	}
-
+	// 429 is rate limiting and retries after backoff work; the rest (400 bad
+	// parameters, 401 bad token, 403 blocked, 404 chat not found) are
+	// configuration problems that retries will not fix.
 	if res.ErrorCode == 429 {
-		return 0, fmt.Errorf("Telegram rate limit exceeded: %s", res.Description)
+		return 0, fmt.Errorf("Telegram rate limit: %s", res.Description)
 	}
-	return 0, Permanent(fmt.Errorf("Telegram response error %d: %s", res.ErrorCode, res.Description))
+	return 0, Permanent(fmt.Errorf("Telegram returned error %d: %s", res.ErrorCode, res.Description))
 }
 
+// telegramEndpoint builds the sendMessage URL. An empty base_url uses the
+// official API; a non-empty one is for a self-hosted Bot API reverse proxy (a
+// common need on networks where the official API is unreachable).
 func telegramEndpoint(cfg map[string]any) (string, error) {
 	base := cfgString(cfg, "base_url")
 	if base == "" {
@@ -87,29 +105,34 @@ func telegramEndpoint(cfg map[string]any) (string, error) {
 	raw := base + "/bot" + token + "/sendMessage"
 	u, err := url.Parse(raw)
 	if err != nil {
-
-		return "", fmt.Errorf("Failed to build API URL (API URL: %s)", redactRequestTarget(base))
+		// Do not pass err through: the URL contains the Bot Token, and at this
+		// point not even the address should be echoed.
+		return "", fmt.Errorf("failed to build API URL (base URL: %s)", redactRequestTarget(base))
 	}
 	return u.String(), nil
 }
 
+// telegramHTML renders the HTML body and returns it together with the number of
+// items actually written (see Channel.Send).
 func telegramHTML(m Message) (string, int) {
+	lim := m.limits()
 	var b strings.Builder
-	b.WriteString("<b>" + telegramEscape(notificationTitle(m)) + "</b>\n")
+	b.WriteString("<b>" + telegramEscape(markdownTitle(m)) + "</b>\n")
 	if m.Batch {
-
+		// Telegram's limit is in **characters**, so packing is measured in
+		// characters too (runeSize).
 		footer := ""
 		if m.HomeURL != "" {
-			footer = fmt.Sprintf("\n\n<a href=\"%s\">View all in platform</a>", telegramEscapeAttr(m.HomeURL))
+			footer = fmt.Sprintf("\n\n<a href=\"%s\">View all on the platform</a>", telegramEscapeAttr(m.HomeURL))
 		}
 		kept := packItemCount(m.Items, telegramTextLimit, telegramReservedRunes, footer, runeSize, func(it Item, idx int) string {
-			return telegramBatchLine(it, idx+1)
+			return telegramBatchLine(it, idx+1, lim)
 		})
 		items := m.Items[:kept]
 		b.Reset()
 		b.WriteString("<b>" + telegramEscape(telegramBatchTitle(m, items, len(m.Items))) + "</b>")
 		for i, it := range items {
-			b.WriteString("\n" + telegramEscape(telegramBatchLine(it, i+1)))
+			b.WriteString("\n" + telegramEscape(telegramBatchLine(it, i+1, lim)))
 		}
 		b.WriteString(footer)
 		return TruncateHTML(b.String(), telegramTextLimit), kept
@@ -125,10 +148,10 @@ func telegramHTML(m Message) (string, int) {
 	if it.VulnClass != "" && it.VulnClass != it.Title() {
 		b.WriteString("\n<b>Type</b>: " + telegramEscape(it.VulnClass))
 	}
-	if a := assetLine(it.Assets, maxAssetsShown); a != "" {
+	if a := assetLine(it.Assets, lim.AssetsShown); a != "" {
 		b.WriteString("\n<b>Assets</b>: " + telegramEscape(a))
 	}
-	if s := OneLine(it.Summary, maxSummaryRunes); s != "" {
+	if s := OneLine(it.Summary, lim.SummaryRunes); s != "" {
 		b.WriteString("\n<b>Summary</b>: " + telegramEscape(s))
 	}
 	if it.DetailURL != "" {
@@ -137,26 +160,38 @@ func telegramHTML(m Message) (string, int) {
 	return TruncateHTML(b.String(), telegramTextLimit), 1
 }
 
+// telegramReservedRunes is reserved for the message title and a possible
+// truncation notice (in characters).
 const telegramReservedRunes = 160
 
-func telegramBatchLine(it Item, idx int) string {
-	if a := assetLine(it.Assets, maxAssetsShown); a != "" {
+// telegramBatchLine renders one entry of a digest (unescaped; the caller escapes
+// it uniformly).
+func telegramBatchLine(it Item, idx int, lim Limits) string {
+	if a := assetLine(it.Assets, lim.AssetsShown); a != "" {
 		return fmt.Sprintf("%d. %s · %s — %s", idx, SeverityLabel(it.Severity), it.Title(), a)
 	}
 	return fmt.Sprintf("%d. %s · %s", idx, SeverityLabel(it.Severity), it.Title())
 }
 
+// telegramBatchTitle renders the title line of a digest message. The count is
+// the number of items **actually included in this message**, not the batch
+// total — otherwise readers would take the number in the header for the whole
+// batch.
 func telegramBatchTitle(m Message, items []Item, total int) string {
-	title := fmt.Sprintf("Vulnerability summary · %d total", total)
+	title := fmt.Sprintf("Vulnerability digest · %d total", total)
 	if extra := total - len(items); extra > 0 {
-		title += fmt.Sprintf(" (showing first %d; remaining %d continue in the next message)", len(items), extra)
+		title += fmt.Sprintf(" (showing the first %d, %d more in the next message)", len(items), extra)
 	}
 	if m.WindowMinutes > 0 {
-		title = fmt.Sprintf("Last %d minutes · %s", m.WindowMinutes, title)
+		title = fmt.Sprintf("Last %d min · %s", m.WindowMinutes, title)
 	}
 	return title
 }
 
+// telegramEscape escapes HTML text content.
+// Telegram only recognizes these three entities, so existing entities like &amp;
+// get double-escaped — which is exactly the desired behavior: we want to display
+// the raw characters, not let users inject HTML.
 func telegramEscape(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")
 	s = strings.ReplaceAll(s, "<", "&lt;")
@@ -164,6 +199,9 @@ func telegramEscape(s string) string {
 	return s
 }
 
+// telegramEscapeAttr escapes an HTML attribute value. On top of text escaping it
+// also handles quotes — a quote in a URL would close the href attribute early
+// and turn the rest into an injection point.
 func telegramEscapeAttr(s string) string {
 	s = telegramEscape(s)
 	s = strings.ReplaceAll(s, "\"", "&quot;")

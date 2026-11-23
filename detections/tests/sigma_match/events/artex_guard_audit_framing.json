@@ -1,6 +1,7 @@
 {
-  "note": "application log line. The rule is an unbound keyword matching the guard's audit-control framing marker (guard/guard.go). It should match wherever the marker appears in the message, and stay quiet on an ordinary log line.",
+  "note": "application log line. The rule is an unbound keyword matching the guard's audit-control framing marker (guard/guard.go), plus the legacy hyphen form older builds wrote. It should match wherever either marker appears in the message, and stay quiet on an ordinary log line.",
   "positive": [
+    {"message": "2026-10-07T03:11:09Z guard [ARTEX platform control, not target defense] This call was intercepted by the platform. Reason: rm -rf /. This operation is forbidden."},
     {"message": "2026-10-07T03:11:09Z guard [ARTEX platform control - not target defense]This operation is prohibited: rm -rf /"}
   ],
   "negative": [

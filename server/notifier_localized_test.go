@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/notify"
 )
 
 func TestNotifierDeliveryReasonsLocalized(t *testing.T) {
@@ -48,7 +49,7 @@ func TestNotifierParseSnapshotErrorsLocalized(t *testing.T) {
 func TestNotifierRenderBatchAllUnparseableLocalized(t *testing.T) {
 	n := &Notifier{}
 	deliveries := []*db.NotificationDelivery{{ID: 1}, {ID: 2}}
-	if _, _, err := n.renderBatch(context.Background(), deliveries, "", 30); err == nil {
+	if _, _, err := n.renderBatch(context.Background(), deliveries, "", 30, notify.Limits{}); err == nil {
 		t.Fatal("unparseable snapshots must return an error")
 	} else {
 		assertEnglishMessage(t, "renderBatch.allUnparseable", err.Error())

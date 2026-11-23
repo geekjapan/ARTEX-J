@@ -15,7 +15,6 @@ import {
   SmartphoneIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
@@ -41,8 +40,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
+import { taskAssetSourceLabel } from "@/lib/task-assets";
 import type { Asset, NewAssetType } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { setVisibleInterval } from "@/lib/polling";
+import { t } from "@/i18n";
 
 const PAGE_SIZES = [25, 50, 100, 200];
 
@@ -56,15 +58,13 @@ const METHOD_COLOR: Record<string, string> = {
   PUT: "bg-amber-100 text-amber-700",
 };
 
-// Node-type labels are translated at render via `t(`kind.${key}`)` because this
-// is a module constant (no hook access here).
-const TABS: { key: NewAssetType; icon: LucideIcon }[] = [
-  { key: "root_domain", icon: GlobeIcon },
-  { key: "ip", icon: NetworkIcon },
-  { key: "subdomain", icon: GlobeIcon },
-  { key: "app", icon: SmartphoneIcon },
-  { key: "service", icon: LayoutTemplateIcon },
-  { key: "endpoint", icon: LinkIcon },
+const TABS: { key: NewAssetType; label: string; icon: LucideIcon }[] = [
+  { key: "root_domain", label: t("Root domain"), icon: GlobeIcon },
+  { key: "ip", label: "IP", icon: NetworkIcon },
+  { key: "subdomain", label: t("Subdomain"), icon: GlobeIcon },
+  { key: "app", label: t("App"), icon: SmartphoneIcon },
+  { key: "service", label: t("Service"), icon: LayoutTemplateIcon },
+  { key: "endpoint", label: t("Endpoint"), icon: LinkIcon },
 ];
 
 function firstText(values: Array<string | undefined>, fallback: string): string {
@@ -134,23 +134,24 @@ function Chips({ items, mono }: { items: string[]; mono?: boolean }) {
 }
 
 function SourceCell({ asset }: { asset: Asset }) {
-  const t = useTranslations("taskDetail.assetsTab");
   const source = firstText([asset.task_source], "legacy");
-  const sourceLabel = t.has(`source.label.${source}`) ? t(`source.label.${source}`) : source;
-  const summary = firstText([asset.task_source_summary], t("source.legacySummary"));
+  const summary = firstText(
+    [asset.task_source_summary],
+    t("Migrated from a historical task's asset association; no more detailed source information"),
+  );
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge variant="outline" className="max-w-28 shrink-0 font-normal">
-          <span className="truncate">{sourceLabel}</span>
+          <span className="truncate">{taskAssetSourceLabel(source)}</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent side="left" align="start" className="max-w-sm">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="font-medium">{sourceLabel}</span>
+          <span className="font-medium">{taskAssetSourceLabel(source)}</span>
           <span className="[overflow-wrap:anywhere]">{summary}</span>
           {asset.task_source_node_id ? (
-            <span className="font-mono opacity-80">{t("source.node", { id: asset.task_source_node_id })}</span>
+            <span className="font-mono opacity-80">{t("Source node #{id}", { id: asset.task_source_node_id })}</span>
           ) : null}
         </div>
       </TooltipContent>
@@ -177,8 +178,6 @@ function AssetCard({
   size: number;
   total: number;
 }) {
-  const t = useTranslations("taskDetail.assetsTab");
-  const tp = useTranslations("pagination");
   const rows = React.Children.toArray(children);
   const pageCount = Math.max(1, Math.ceil(total / size));
   const start = total === 0 ? 0 : page * size + 1;
@@ -198,7 +197,7 @@ function AssetCard({
     tableRows = (
       <TableRow>
         <TableCell colSpan={cols.length} className="py-10 text-center text-muted-foreground text-sm">
-          {t("empty")}
+          {t("No test assets in this category yet")}
         </TableCell>
       </TableRow>
     );
@@ -233,14 +232,15 @@ function AssetCard({
               <SelectGroup>
                 {PAGE_SIZES.map((value) => (
                   <SelectItem key={value} value={String(value)}>
-                    {value}
-                    {tp("perPage")}
+                    {t("{count} / page", { count: value })}
                   </SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
           </Select>
-          <span className="tabular-nums">{tp("range", { from: start, to: end, total })}</span>
+          <span className="tabular-nums">
+            {start}–{end} / {total}
+          </span>
           {pageCount > 1 ? (
             <div className="ml-auto flex items-center gap-2">
               <Button
@@ -248,7 +248,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page <= 0}
                 onClick={() => onPage(Math.max(0, page - 1))}
-                aria-label={tp("prev")}
+                aria-label={t("Previous page")}
               >
                 <ChevronLeftIcon />
               </Button>
@@ -260,7 +260,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page + 1 >= pageCount}
                 onClick={() => onPage(Math.min(pageCount - 1, page + 1))}
-                aria-label={tp("next")}
+                aria-label={t("Next page")}
               >
                 <ChevronRightIcon />
               </Button>
@@ -283,7 +283,6 @@ function AddTaskAssetsSheet({
   open: boolean;
   taskId: string;
 }) {
-  const t = useTranslations("taskDetail.assetsTab");
   const [scopeText, setScopeText] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
@@ -299,11 +298,16 @@ function AddTaskAssetsSheet({
     try {
       const result = await api.registerTaskAssetScopes(taskId, parsedScope.rules);
       const assetSummary = result.assets_linked + result.assets_existing;
-      toast.success(t("addSheet.success", { requested: result.requested, assetSummary }));
+      toast.success(
+        t("Registered {scopes} scopes, linked {assets} domain/IP assets", {
+          scopes: result.requested,
+          assets: assetSummary,
+        }),
+      );
       onAttached();
       onOpenChange(false);
     } catch (reason) {
-      toast.error(t("addSheet.error", { message: String((reason as Error)?.message ?? reason) }));
+      toast.error(t("Failed to add: {error}", { error: String((reason as Error)?.message ?? reason) }));
     } finally {
       setSaving(false);
     }
@@ -313,8 +317,12 @@ function AddTaskAssetsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>{t("addSheet.title")}</SheetTitle>
-          <SheetDescription>{t("addSheet.description")}</SheetDescription>
+          <SheetTitle>{t("Add test assets")}</SheetTitle>
+          <SheetDescription>
+            {t(
+              "Enter the test scope directly. Domains and IPs create or reuse global assets; CIDRs, ICP records, and keywords act as agent scope context.",
+            )}
+          </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
           <ScopeTextEditor
@@ -322,13 +330,15 @@ function AddTaskAssetsSheet({
             value={scopeText}
             onValueChange={setScopeText}
             parsed={parsedScope}
-            label={t("addSheet.editorLabel")}
-            description={t("addSheet.editorDescription")}
+            label={t("Test assets and scope")}
+            description={t(
+              "One entry per line; domains, IPs, CIDRs, ICP records, and keywords are recognized automatically.",
+            )}
           />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            {t("addSheet.cancel")}
+            {t("Cancel")}
           </Button>
           <Button
             onClick={() => void attach()}
@@ -336,8 +346,8 @@ function AddTaskAssetsSheet({
           >
             {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
             {parsedScope.rules.length > 0
-              ? t("addSheet.submitN", { count: parsedScope.rules.length })
-              : t("addSheet.submit")}
+              ? t("Register {count} entries", { count: parsedScope.rules.length })
+              : t("Register entries")}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -346,7 +356,6 @@ function AddTaskAssetsSheet({
 }
 
 export function AssetsTab({ taskId }: { taskId: string }) {
-  const t = useTranslations("taskDetail.assetsTab");
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
   const [counts, setCounts] = React.useState<Record<string, number>>({});
@@ -411,7 +420,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
           setRows([]);
           setTotal(0);
         } else {
-          toast.error(t("loadError", { message }));
+          toast.error(t("Failed to load task assets: {error}", { error: message }));
         }
       } finally {
         if (active && assetsRequestRef.current === request) {
@@ -422,11 +431,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     };
     // Debounce DSL keystrokes; plain (re)loads and polling run immediately.
     const debounce = setTimeout(() => void load(), dsl ? 400 : 0);
-    const timer = setInterval(() => void load(), 10_000);
+    const stopPolling = setVisibleInterval(() => void load(), 10_000);
     return () => {
       active = false;
       clearTimeout(debounce);
-      clearInterval(timer);
+      stopPolling();
     };
   }, [page, query, refreshKey, size, tab, taskId]);
 
@@ -445,11 +454,11 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     setRemoving(true);
     try {
       await api.detachTaskAsset(taskId, removeTarget.id);
-      toast.success(t("remove.success", { label: assetLabel(removeTarget) }));
+      toast.success(t("Removed {label} from the current task", { label: assetLabel(removeTarget) }));
       setRemoveTarget(null);
       refresh();
     } catch (reason) {
-      toast.error(t("remove.error", { message: String((reason as Error)?.message ?? reason) }));
+      toast.error(t("Failed to remove: {error}", { error: String((reason as Error)?.message ?? reason) }));
     } finally {
       setRemoving(false);
     }
@@ -460,8 +469,8 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       variant="ghost"
       size="icon-sm"
       onClick={() => setRemoveTarget(asset)}
-      aria-label={t("remove.aria", { label: assetLabel(asset) })}
-      title={t("remove.title")}
+      aria-label={t("Remove asset {label} from the task", { label: assetLabel(asset) })}
+      title={t("Remove from task")}
     >
       <Trash2Icon />
     </Button>
@@ -484,12 +493,14 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-medium text-sm">{t("title")}</h2>
-          <p className="text-muted-foreground text-xs">{t("totalAll", { count: totalAll })}</p>
+          <h2 className="font-medium text-sm">{t("Test assets")}</h2>
+          <p className="text-muted-foreground text-xs">
+            {t("This task is linked to {count} assets in total", { count: totalAll })}
+          </p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
           <PlusIcon data-icon="inline-start" />
-          {t("add")}
+          {t("Add test assets")}
         </Button>
       </div>
 
@@ -503,7 +514,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
             {TABS.map((item) => (
               <TabsTrigger key={item.key} value={item.key}>
                 <item.icon data-icon="inline-start" />
-                {t(`kind.${item.key}`)}
+                {item.label}
                 <span className="text-muted-foreground tabular-nums">{counts[item.key] ?? 0}</span>
               </TabsTrigger>
             ))}
@@ -513,7 +524,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         {searchBox}
 
         <TabsContent value="root_domain" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard cols={[t("col.domain"), t("col.icp"), t("col.source"), t("col.action")]} {...commonCardProps}>
+          <AssetCard cols={[t("Domain"), t("ICP record"), t("Source"), t("Actions")]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium font-mono text-xs">{asset.domain}</TableCell>
@@ -529,14 +540,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="ip" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={[
-              "IP",
-              t("col.cSegment"),
-              t("col.boundDomains"),
-              t("col.openPorts"),
-              t("col.source"),
-              t("col.action"),
-            ]}
+            cols={["IP", t("C segment"), t("Bound domains"), t("Open ports"), t("Source"), t("Actions")]}
             {...commonCardProps}
           >
             {rows.map((asset) => (
@@ -565,14 +569,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="subdomain" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={[
-              t("col.domain"),
-              t("col.rootDomain"),
-              t("col.recordType"),
-              t("col.recordValue"),
-              t("col.source"),
-              t("col.action"),
-            ]}
+            cols={[t("Domain"), t("Root domain"), t("Record type"), t("Record value"), t("Source"), t("Actions")]}
             {...commonCardProps}
           >
             {rows.map((asset) => (
@@ -594,15 +591,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
 
         <TabsContent value="app" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
-            cols={[
-              t("col.app"),
-              t("col.address"),
-              t("col.category"),
-              t("col.title"),
-              t("col.fingerprint"),
-              t("col.source"),
-              t("col.action"),
-            ]}
+            cols={[t("App"), t("Address"), t("Category"), t("Title"), t("Fingerprints"), t("Source"), t("Actions")]}
             {...commonCardProps}
           >
             {rows.map((asset) => (
@@ -628,14 +617,14 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         <TabsContent value="service" className="mt-0 flex min-h-0 flex-1 flex-col">
           <AssetCard
             cols={[
-              t("col.addressService"),
-              t("col.statusCode"),
-              t("col.title"),
-              t("col.responseLength"),
-              t("col.fingerprint"),
-              t("col.auth"),
-              t("col.source"),
-              t("col.action"),
+              t("Address / service"),
+              t("Status code"),
+              t("Title"),
+              t("Response size"),
+              t("Fingerprints"),
+              t("Auth"),
+              t("Source"),
+              t("Actions"),
             ]}
             {...commonCardProps}
           >
@@ -677,7 +666,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
                             className="inline-flex items-center gap-1 text-[11px]"
                           >
                             <KeyRoundIcon className="size-3 text-muted-foreground" />
-                            <span className="font-mono">{item.type || item.username || t("col.auth")}</span>
+                            <span className="font-mono">{item.type || item.username || t("Auth")}</span>
                           </span>
                         );
                       })
@@ -694,10 +683,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </TabsContent>
 
         <TabsContent value="endpoint" className="mt-0 flex min-h-0 flex-1 flex-col">
-          <AssetCard
-            cols={[t("col.method"), t("col.fullAddress"), t("col.params"), t("col.source"), t("col.action")]}
-            {...commonCardProps}
-          >
+          <AssetCard cols={[t("Method"), t("Full URL"), t("Params"), t("Source"), t("Actions")]} {...commonCardProps}>
             {rows.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="w-16">
@@ -730,14 +716,16 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && !removing && setRemoveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("remove.confirmTitle")}</AlertDialogTitle>
+            <AlertDialogTitle>{t("Remove from this task?")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
-              {removeTarget ? t("remove.confirmBody", { label: assetLabel(removeTarget) }) : ""}
-              {t("remove.keep")}
+              {removeTarget
+                ? `${t('Remove "{label}" from this task\'s test assets.', { label: assetLabel(removeTarget) })} `
+                : ""}
+              {t("Global assets, linked traffic, and historical blackboard anchors are kept.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>{t("remove.cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={removing}
@@ -747,7 +735,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
               }}
             >
               {removing ? <Spinner data-icon="inline-start" /> : <Trash2Icon data-icon="inline-start" />}
-              {removing ? t("remove.removing") : t("remove.confirm")}
+              {removing ? t("Removing") : t("Remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -43,11 +43,11 @@ func TestWrapupPromptsUseEnglish(t *testing.T) {
 		}
 	}
 	mustContain("settleWrapUpPrompt", settleWrapUpPrompt,
-		"insert_assets", "record_fact", "report_finding", "one plain-text sentence")
+		"insert_assets", "record_fact", "report_finding", "single standalone sentence of plain text")
 	mustContain("workerTaskTimeoutDefault", workerTaskTimeoutDefault,
-		"insert_assets", "record_fact", "report_finding", "one plain-text sentence")
-	mustContain("genericWrapUpDefault", genericWrapUpDefault, "one plain-text sentence")
-	mustContain("mainAgentWrapUpDefault", mainAgentWrapUpDefault, "one plain-text sentence")
+		"insert_assets", "record_fact", "report_finding", "single standalone sentence of plain text")
+	mustContain("genericWrapUpDefault", genericWrapUpDefault, "single standalone sentence of plain text")
+	mustContain("mainAgentWrapUpDefault", mainAgentWrapUpDefault, "single standalone sentence of plain text")
 
 	mustContain("plannerWrapUpDefault", plannerWrapUpDefault, "add_intent", "prove_goal", "TodoWrite")
 	mustContain("plannerTaskTimeoutDefault", plannerTaskTimeoutDefault, "prove_goal")

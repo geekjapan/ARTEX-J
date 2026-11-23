@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -37,12 +36,14 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { LLMProfile, Task } from "@/lib/types";
 
 import { AssetsTab } from "./_tabs/assets-tab";
 import { BroadcastTab } from "./_tabs/broadcast-tab";
 import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
+import { CredentialsTab } from "./_tabs/credentials-tab";
 import { FindingsTab } from "./_tabs/findings-tab";
 import { GraphTab } from "./_tabs/graph-tab";
 import { InterceptTab } from "./_tabs/intercept-tab";
@@ -50,19 +51,21 @@ import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
+import { setVisibleInterval } from "@/lib/polling";
 
-const TAB_VALUES = [
-  "sessions",
-  "overview",
-  "graph",
-  "broadcast",
-  "findings",
-  "retests",
-  "assets",
-  "coverage",
-  "intercept",
-  "report",
-] as const;
+const TABS = [
+  { value: "sessions", label: t("Sessions") },
+  { value: "overview", label: t("Overview") },
+  { value: "graph", label: t("Exploration graph") },
+  { value: "broadcast", label: t("Broadcast") },
+  { value: "findings", label: t("Findings") },
+  { value: "retests", label: t("Retests") },
+  { value: "assets", label: t("Test assets") },
+  { value: "credentials", label: t("Credentials") },
+  { value: "coverage", label: t("Asset coverage") },
+  { value: "intercept", label: t("Interception approval") },
+  { value: "report", label: t("Report") },
+];
 
 function taskProfileIDs(task: Task): string[] {
   if (task.llm_profile_ids && task.llm_profile_ids.length > 0) {
@@ -72,9 +75,9 @@ function taskProfileIDs(task: Task): string[] {
 }
 
 function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: LLMProfile[]; onUpdated: () => void }) {
-  const t = useTranslations("taskDetail.llm");
   const [open, setOpen] = React.useState(false);
   const [profileIDs, setProfileIDs] = React.useState<string[]>(() => taskProfileIDs(task));
+  const [llmRotate, setLLMRotate] = React.useState(task.llm_rotate ?? false);
   const [activeProfileID, setActiveProfileID] = React.useState(
     task.active_llm_profile_id ? String(task.active_llm_profile_id) : (taskProfileIDs(task)[0] ?? ""),
   );
@@ -83,7 +86,8 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
   const chain = taskProfileIDs(task);
   const exhausted = task.llm_failover_state === "chain_exhausted";
-
+  // The chain can be edited in any state, terminal included: after the task ends the main agent conversation still uses this chain,
+  // and a broken model on it must be replaceable, or a completed task could no longer be interacted with.
   const terminal = ["done", "failed", "timeout"].includes(task.status);
   // A null active profile on an exhausted, non-empty chain is a persisted end
   // cursor. Keep the status display honest; choosing the first profile is only
@@ -93,25 +97,26 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
   if (task.active_llm_profile_id) activeID = String(task.active_llm_profile_id);
   const activeProfile = profiles.find((profile) => profile.id === activeID);
   const currentLabel = exhausted
-    ? t("exhausted")
-    : (activeProfile?.name ?? (activeID ? t("profileRef", { id: activeID }) : t("followDefault")));
+    ? t("Configuration chain exhausted")
+    : task.llm_rotate
+      ? t("Worker rotation ({count})", { count: chain.length })
+      : (activeProfile?.name ?? (activeID ? t("Config #{id}", { id: activeID }) : t("Follow default config")));
   const activeIndex = chain.indexOf(activeID);
   const backupCount = activeIndex >= 0 ? Math.max(0, chain.length - activeIndex - 1) : 0;
-  const currentTitle = [
-    currentLabel,
-    activeProfile?.model,
-    backupCount > 0 ? t("backupCount", { count: backupCount }) : "",
-  ]
+  const currentTitle = [currentLabel, activeProfile?.model, backupCount > 0 ? t("{count} backups", { count: backupCount }) : ""]
     .filter(Boolean)
     .join(" · ");
-  let editorDescription = t("editorDescription");
-  if (terminal) editorDescription = t("editorDescriptionTerminal");
-  let saveLabel = t("save");
-  if (exhausted) saveLabel = t("saveReset");
-  if (saving) saveLabel = t("saving");
+  let editorDescription = t(
+    "Rotation changes apply to new worker intents. Profile changes apply to subsequent LLM calls; in-flight calls keep their provider. Saving resets exhausted profiles.",
+  );
+  if (terminal) editorDescription = t("The task has ended; changes only affect subsequent main agent conversations.");
+  let saveLabel = t("Save");
+  if (exhausted) saveLabel = t("Save and reset");
+  if (saving) saveLabel = t("Saving");
 
   const syncDraft = React.useCallback(() => {
     const next = taskProfileIDs(task);
+    setLLMRotate(task.llm_rotate ?? false);
     setProfileIDs(next);
     setActiveProfileID(task.active_llm_profile_id ? String(task.active_llm_profile_id) : (next[0] ?? ""));
   }, [task]);
@@ -133,18 +138,21 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         task.id,
         profileIDs.map(Number),
         activeProfileID ? Number(activeProfileID) : undefined,
+        llmRotate,
       );
       if (result.switch_event) {
         toast.info(result.switch_event.summary, { id: `task-${task.id}-llm-${result.switch_event.seq}` });
       } else {
         toast.success(
-          result.reopened_intents > 0 ? t("updatedWithReopened", { count: result.reopened_intents }) : t("updated"),
+          result.reopened_intents > 0
+            ? t("LLM configs updated and {count} quota-blocked intents reopened", { count: result.reopened_intents })
+            : t("LLM configs updated"),
         );
       }
       setOpen(false);
       onUpdated();
     } catch (error) {
-      toast.error(t("updateFailed", { message: (error as Error).message }));
+      toast.error(t("Update failed: {error}", { error: (error as Error).message }));
     } finally {
       setSaving(false);
     }
@@ -156,31 +164,38 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
         <Button
           size="sm"
           variant={exhausted ? "destructive" : "outline"}
-          aria-label={t("controlAria")}
+          aria-label={t("View or switch the task LLM config")}
           title={currentTitle}
         >
           <BrainIcon data-icon="inline-start" />
           <span className="hidden max-w-36 truncate lg:inline">{currentLabel}</span>
-          {backupCount > 0 && <span className="hidden text-muted-foreground xl:inline">+{backupCount}</span>}
+          {!task.llm_rotate && backupCount > 0 && <span className="hidden text-muted-foreground xl:inline">+{backupCount}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent ref={popoverContentRef} align="start" className="w-[min(28rem,calc(100vw-2rem))] gap-4 p-4">
         <PopoverHeader>
-          <PopoverTitle>{t("chainTitle")}</PopoverTitle>
+          <PopoverTitle>
+            {task.llm_rotate ? t("Task LLM config chain · Worker rotation on") : t("Task LLM config chain")}
+          </PopoverTitle>
           <PopoverDescription>{editorDescription}</PopoverDescription>
         </PopoverHeader>
 
         {exhausted && (
           <Alert variant="destructive">
             <CircleAlertIcon />
-            <AlertTitle>{t("exhaustedTitle")}</AlertTitle>
-            <AlertDescription>{task.llm_failover_reason ?? t("exhaustedDesc")}</AlertDescription>
+            <AlertTitle>{t("Configuration chain quota exhausted")}</AlertTitle>
+            <AlertDescription>
+              {task.llm_failover_reason ??
+                t("All selected configs were judged to be out of quota. Saving the chain resets the failure state.")}
+            </AlertDescription>
           </Alert>
         )}
 
         <TaskLLMProfileChain
           profiles={profiles}
           value={profileIDs}
+          rotate={llmRotate}
+          onRotateChange={setLLMRotate}
           onValueChange={handleProfileIDsChange}
           activeProfileId={activeProfileID}
           onActiveProfileChange={setActiveProfileID}
@@ -191,7 +206,7 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
-            {t("close")}
+            {t("Close")}
           </Button>
           <Button type="button" size="sm" onClick={save} disabled={saving}>
             {saving && <Spinner data-icon="inline-start" />}
@@ -204,7 +219,6 @@ function TaskLLMControl({ task, profiles, onUpdated }: { task: Task; profiles: L
 }
 
 function TaskDetailInner() {
-  const t = useTranslations("taskDetail");
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
@@ -235,10 +249,10 @@ function TaskDetailInner() {
           // Polling is best-effort; the next interval retries automatically.
         });
     void load();
-    const t = setInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 5000);
     return () => {
       alive = false;
-      clearInterval(t);
+      stopPolling();
     };
   }, [id]);
 
@@ -273,8 +287,8 @@ function TaskDetailInner() {
   }, [id]);
   React.useEffect(() => {
     load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
+    const stopPolling = setVisibleInterval(load, 5000);
+    return stopPolling;
   }, [load]);
 
   async function togglePause() {
@@ -283,9 +297,9 @@ function TaskDetailInner() {
     try {
       await api.controlTask(id, next ? "pause" : "resume");
       setPaused(next);
-      toast.success(next ? t("control.paused") : t("control.resumed"));
+      toast.success(next ? t("Exploration paused") : t("Exploration resumed"));
     } catch (e) {
-      toast.error(t("control.failed", { message: (e as Error).message }));
+      toast.error(t("Operation failed: {error}", { error: (e as Error).message }));
     }
   }
 
@@ -294,10 +308,10 @@ function TaskDetailInner() {
     setArchiving(true);
     try {
       await api.archiveTask(task.id);
-      toast.success(t("archive.queued"));
+      toast.success(t("Task queued for archiving"));
       router.push("/function/tasks");
     } catch (error) {
-      toast.error(t("archive.failed", { message: (error as Error).message }));
+      toast.error(t("Archive failed: {error}", { error: (error as Error).message }));
       setArchiving(false);
     }
   }
@@ -305,11 +319,11 @@ function TaskDetailInner() {
   if (!task) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
-        <p className="text-muted-foreground">{loaded ? t("header.notFound", { id }) : t("header.loading")}</p>
+        <p className="text-muted-foreground">{loaded ? t("Task {id} was deleted, archived, or does not exist", { id }) : t("Loading…")}</p>
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/tasks">
-              <ArrowLeftIcon /> {t("header.backToList")}
+              <ArrowLeftIcon /> {t("Back to task list")}
             </Link>
           </Button>
         )}
@@ -321,29 +335,32 @@ function TaskDetailInner() {
   const terminal = ["done", "failed", "timeout"].includes(task.status);
   const archiveLifecycleEligible = terminal || paused || task.status === "paused";
   const canArchive = archiveLifecycleEligible && !task.archive_blocked_by_task_id;
-  let archiveDisabledReason = task.queued ? t("archive.disabledQueued") : t("archive.disabledRunning");
+  let archiveDisabledReason = task.queued ? t("Queued tasks must be paused first") : t("Running tasks must be paused first");
   if (archiveLifecycleEligible && task.archive_blocked_by_task_id) {
-    archiveDisabledReason = t("archive.disabledInherited", { id: task.archive_blocked_by_task_id });
+    archiveDisabledReason = t(
+      "The task is directly inherited by unarchived task #{id}; archive the dependent task first",
+      { id: task.archive_blocked_by_task_id },
+    );
   }
   const engineMode = paused ? "paused" : (task.engine_mode ?? "idle");
   let controlVariant: "default" | "secondary" | "outline" = "outline";
   let controlIcon = <PauseIcon data-icon="inline-start" />;
-  let controlLabel = t("control.pause");
+  let controlLabel = t("Pause");
   if (terminal) {
     controlVariant = "secondary";
     controlIcon = <CheckIcon data-icon="inline-start" />;
-    controlLabel = completed ? t("control.completed") : t("control.ended");
+    controlLabel = completed ? t("Completed") : t("Ended");
   } else if (paused) {
     controlVariant = "default";
     controlIcon = <PlayIcon data-icon="inline-start" />;
-    controlLabel = t("control.resume");
+    controlLabel = t("Resume");
   }
   const archiveTrigger = (
     <Button
       size="icon-sm"
       variant="ghost"
       disabled={!canArchive || archiving}
-      aria-label={canArchive ? t("archive.triggerAria") : archiveDisabledReason}
+      aria-label={canArchive ? t("Archive task") : archiveDisabledReason}
     >
       {archiving ? <Spinner /> : <ArchiveIcon />}
     </Button>
@@ -374,12 +391,16 @@ function TaskDetailInner() {
               <AlertDialogTrigger asChild>{archiveTrigger}</AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>{t("archive.dialogTitle", { id: task.id })}</AlertDialogTitle>
-                  <AlertDialogDescription>{t("archive.dialogDesc")}</AlertDialogDescription>
+                  <AlertDialogTitle>{t("Archive task #{id}?", { id: task.id })}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {t(
+                      "The task graph, related records, exclusive assets and traffic, working files, and LLM history will be compressed into cold storage. Once archiving completes, restore it from the \"Archived\" tab of the task list.",
+                    )}
+                  </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>{t("archive.cancel")}</AlertDialogCancel>
-                  <AlertDialogAction onClick={() => void archiveTask()}>{t("archive.confirm")}</AlertDialogAction>
+                  <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void archiveTask()}>{t("Confirm archive")}</AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
@@ -400,10 +421,10 @@ function TaskDetailInner() {
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">
           <TabsList variant="default" className="min-w-max">
-            {TAB_VALUES.map((value) => (
-              <TabsTrigger key={value} value={value}>
-                {t(`tabs.${value}`)}
-                {value === "intercept" && interceptPendingCount > 0 && (
+            {TABS.map((tabItem) => (
+              <TabsTrigger key={tabItem.value} value={tabItem.value}>
+                {tabItem.label}
+                {tabItem.value === "intercept" && interceptPendingCount > 0 && (
                   <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white">
                     {interceptPendingCount > 99 ? "99+" : interceptPendingCount}
                   </span>
@@ -417,7 +438,7 @@ function TaskDetailInner() {
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
-          <SessionsTab taskId={id} />
+          <SessionsTab taskId={id} taskPaused={task?.status === "paused"} />
         </TabsContent>
         <TabsContent value="overview" className="mt-0">
           <OverviewTab taskId={id} />
@@ -436,6 +457,9 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent value="assets" className="mt-0">
           <AssetsTab taskId={id} />
+        </TabsContent>
+        <TabsContent value="credentials" className="mt-0">
+          <CredentialsTab taskId={id} />
         </TabsContent>
         <TabsContent value="coverage" className="mt-0">
           <CoverageGraphTab taskId={id} coverageEnabled={task?.coverage_enabled !== false} />

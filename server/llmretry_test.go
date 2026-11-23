@@ -8,6 +8,8 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
+// With no configuration at all, the resolved result must be all zeros — i.e. the
+// built-in defaults of the SDK and task_llm, byte-for-byte identical to before the "configurable retries" feature landed.
 func TestResolveRetryUnconfigured(t *testing.T) {
 	got := resolveRetry(db.RetryOverride{}, db.LLMRetryPolicy{})
 	if got != (agent.RetryConfig{}) {

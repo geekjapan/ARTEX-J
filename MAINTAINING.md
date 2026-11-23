@@ -67,7 +67,7 @@ Apply these rules when classifying a change.
 - Preserve Go and frontend behavior, then translate newly introduced human-readable strings into English and Japanese.
 - Keep agent prompt bodies in English and preserve tool names, schemas, protocol fields, and execution constraints.
 - Add new UI strings under identical keys in `web/messages/en.json` and `web/messages/ja.json`.
-- If an upstream change alters a detection indicator, update the rules, the ATT&CK layer, and `detections/indicators/artex_indicators.csv`. Examples include User-Agent strings in `enrich/enrich.go` and `selfupdate/`, audit markers in `guard/guard.go`, the deny list in `db/db.go`, and ports in `cmd/artex/main.go`.
+- If an upstream change alters a detection indicator, update the rules, the ATT&CK layer, and `detections/indicators/artex_indicators.csv`. Examples include audit markers in `guard/guard.go`, the deny list in `db/db.go`, and ports in `cmd/artex/main.go`.
 
 ### 4.3 Apply
 

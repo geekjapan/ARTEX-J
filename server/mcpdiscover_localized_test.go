@@ -26,7 +26,7 @@ func TestConnectMCPErrorsLocalized(t *testing.T) {
 		{"sse_missing_url", &db.MCPServer{Transport: "sse", URL: ""}},
 		{"unknown_transport_path", &db.MCPServer{Transport: "websocket"}},
 	} {
-		_, err := connectMCP(context.Background(), c.srv)
+		_, err := connectMCP(context.Background(), c.srv, ExecPrivilege{})
 		if err == nil {
 			t.Fatalf("%s: expected validation error", c.label)
 		}

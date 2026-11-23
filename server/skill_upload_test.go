@@ -72,7 +72,7 @@ type zipFile struct {
 	name    string
 	body    string
 	method  uint16
-	nonUTF8 bool
+	nonUTF8 bool // write the name bytes as-is (GBK zip)
 }
 
 func buildZip(t *testing.T, files ...zipFile) []byte {
@@ -80,6 +80,9 @@ func buildZip(t *testing.T, files ...zipFile) []byte {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	zw.RegisterCompressor(zipMethodZstd, zstd.ZipCompressor())
+	// Deflate64 has no pure-Go encoder; the body is written as-is just to tag the entry
+	// with method 9 — the assertion checks the message given for an unsupported method,
+	// nothing is actually decompressed.
 	zw.RegisterCompressor(zipMethodDeflate64, func(w io.Writer) (io.WriteCloser, error) {
 		return nopWriteCloser{w}, nil
 	})
@@ -125,6 +128,7 @@ func uploadZip(t *testing.T, skillDir string, filename string, data []byte) (*ht
 
 const jaSkillMD = "---\nname: 日本語スキル\ndescription: Test\n---\nBody\n"
 
+// A zstd-compressed archive (an optional WinZip compression method) used to blow up with
 // "zip: unsupported compression"; it now installs like any Deflate archive.
 func TestUploadSkillZstdAndJapaneseNames(t *testing.T) {
 	dir := t.TempDir()
@@ -165,6 +169,8 @@ func TestUploadSkillJapaneseUTF8Names(t *testing.T) {
 	}
 }
 
+// An archive we genuinely cannot decode should name the method in the error instead of
+// surfacing "zip: unsupported compression algorithm".
 func TestUploadSkillUnsupportedMethod(t *testing.T) {
 	data := buildZip(t,
 		zipFile{name: "demo/SKILL.md", body: "---\nname: demo\n---\n", method: zipMethodDeflate64},

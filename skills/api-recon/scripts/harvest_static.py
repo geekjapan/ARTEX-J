@@ -2,10 +2,10 @@
 """
 harvest_static.py <BASE_URL> <OUTDIR>
 
-Reference template. Adapt it to the target before execution. Common changes:
-  - extract_endpoints regex for target endpoint syntax
-  - webpack/Vite manifest parsing
-  - microfrontend publicPath and retry strategy
+Reference template — not a turnkey product. Adjust for the target site before running; common changes:
+  - extract_endpoints regex (endpoint dialect)
+  - webpack/Vite manifest parsing logic
+  - micro-frontend publicPath, retry strategy
 
 Static SPA bundle harvester. Framework-agnostic; tuned for webpack + Vite.
   1. Fetch entry HTML, collect script/module references.

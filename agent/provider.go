@@ -1,3 +1,12 @@
+// Package agent wires real LLM-driven planner and work agents (on top of the
+// agent-core SDK) to the dual PostgreSQL graph. See the ARTEX architecture design doc
+// §4.3 (planner) and §4.4 (work agent).
+//
+// Provider configuration is read from the environment so the system runs with
+// any Anthropic-, OpenAI- or Ollama-format endpoint (the last being keyless).
+// If no usable configuration is found — a key for the cloud formats, a base
+// URL for keyless Ollama — FromEnv returns ok=false and the exploration engine
+// stays idle (an LLM is required).
 package agent
 
 import (
@@ -18,6 +27,7 @@ import (
 	"github.com/Autumn-27/norma/compaction"
 	"github.com/Autumn-27/norma/llm"
 	acperm "github.com/Autumn-27/norma/permission"
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
 )
 
@@ -35,57 +45,81 @@ type Config struct {
 	// using the provider (0 = that window unlimited).
 	RatePerSecond float64
 	RatePerMinute float64
-	// ContextWindowK is the model's context window in K tokens (user-configured),
-	// used to size compaction thresholds. 0 = default; see CompactionWindow.
+	// ContextWindowK is the model's context window in K tokens (user-configured).
+	// CompactionWindow applies a 32K floor for compaction math; ContextWindowTokens
+	// does not, so routing and side-question budgets see the real window. 0 = default.
 	ContextWindowK int
-	// ThinkingType independently controls thinking.type: empty omits it for compatibility, disabled
-	// turns it off, and enabled turns it on. It is independent of ReasoningEffort; some APIs activate
-	// reasoning through effort alone.
+	// ThinkingType independently controls the thinking "on/off" field (thinking.type):
+	//   "" = don't send (default, compatible with models that don't support the field);
+	//   "disabled" = explicitly off; "enabled" = on. Fully decoupled from
+	//   ReasoningEffort — some endpoints have no thinking field and activate thinking
+	//   via the effort parameter alone, so the two can be set independently.
 	ThinkingType string
-	// ReasoningEffort independently controls intensity: empty omits it; low/medium/high/xhigh/max
-	// select effort. OpenAI uses top-level reasoning_effort; Anthropic uses output_config.effort.
+	// ReasoningEffort independently controls the thinking "effort" field:
+	//   "" = don't send (default); "low"/"medium"/"high"/"xhigh"/"max" = the effort level.
+	//   Mapped to top-level reasoning_effort for OpenAI, and to output_config.effort
+	//   for Anthropic.
 	ReasoningEffort string
-	// Stream selects SSE (true, default) or stream:false with a complete JSON response through
-	// Provider.Complete. Non-streaming avoids broken gateway SSE frames/reasoning fields but loses
-	// live progress and token counts. Maps to agentcore.Options.NonStreaming = !Stream.
+	// Stream controls whether this profile uses the streaming (SSE) API. true (default)
+	// = streaming; false = true non-streaming (send stream:false, get the full JSON in
+	// one shot, via Provider.Complete). Non-streaming bypasses some gateways' broken
+	// SSE implementations (empty frames, dropped thinking frames), at the cost of
+	// losing live progress / live token counts during the run. Mapped to
+	// agentcore.Options.NonStreaming = !Stream.
 	Stream bool
-	// MaxTokens limits output tokens per reply; 0 omits it for the server default. Unlike local
-	// ContextWindowK used for compaction thresholds, this value is sent on every request through
+	// MaxTokens is the per-reply output cap (tokens). 0 = don't send the field and let
+	// the server default decide (historical behavior). Unlike ContextWindowK, which is
+	// the model's total capacity used only locally to size compaction thresholds and
+	// never sent in a request, this value is sent with every request. Mapped to
 	// agentcore.Options.MaxTokens.
 	MaxTokens int
-	// MaxTokensField selects the OpenAI-format output-cap field: empty uses max_tokens;
-	// max_completion_tokens selects the newer field. Some reasoning endpoints reject max_tokens with
-	// unsupported_parameter, while compatible gateways may require it, so users choose per endpoint
-	// without automatic inference.
+	// MaxTokensField selects which request field carries MaxTokens, only effective for
+	// format=openai:
+	//   "" = max_tokens (default); "max_completion_tokens" = the newer field.
+	// OpenAI reasoning models (o-series/GPT-5) accept only the latter and reject
+	// max_tokens outright with unsupported_parameter, while most compatible gateways
+	// accept only the former — so no auto-detection; the user picks per endpoint.
 	MaxTokensField string
-	// SessionHeaderKey names an optional HTTP header carrying the current session ID, such as
-	// conv-<id> or exp<x>-worker-i<intent> (see WorkerSessionID), for gateway caching/sticky routing.
-	// Empty omits it. transcript.WithSessionID attaches it to context; the RoundTripper reads it, so
-	// a shared provider can send distinct session values.
+	// SessionHeaderKey, when non-empty, makes every LLM request carry a custom HTTP
+	// header named by this value, with the [current session's session id] as its value
+	// (chat session = conv-<id>, worker = exp<x>-worker-i<intent>, etc.; see
+	// WorkerSessionID). Used by gateways that do prompt caching / sticky routing keyed
+	// on a session-id header. Empty = don't send. The value is attached to the request
+	// context via transcript.WithSessionID and read by the RoundTripper, so even a
+	// shared provider emits different header values per session.
 	SessionHeaderKey string
-	// Retry holds server-resolved retry parameters: profile override, then global policy, then
-	// built-in default. See RetryConfig for the three layers; zero uses built-in defaults.
+	// UserAgent, when non-empty, overrides the User-Agent header on every outbound
+	// LLM request built from this config. Empty = don't set it, leaving the Go/Norma
+	// default UA untouched (the historical behavior). Validated by ValidateUserAgent.
+	UserAgent string
+	// Retry holds the retry parameters resolved for this config (profile override →
+	// global policy → built-in default, resolved server-side). See RetryConfig for
+	// the per-layer semantics; zero values = fully inherit the built-in defaults.
 	Retry RetryConfig
 }
 
-// RetryConfig travels with an LLM profile. For each layer, attempts=0 uses defaults, negative
-// disables retries, and positive sets the count. Interval=0 uses that layer's exponential backoff,
-// while positive values specify a fixed interval.
+// RetryConfig holds the retry parameters that travel with one LLM config. The
+// "attempts" of each layer share one semantics: 0 = use the built-in default count;
+// negative = disable this layer's retries; >0 = use this value. The "interval" of
+// each layer: 0 = keep the layer's original exponential backoff; >0 = use this
+// fixed interval instead.
 type RetryConfig struct {
-	// ConnectAttempts/ConnectInterval map pre-stream reset/timeout/429/5xx retries to
-	// llm.Config.MaxRetries/RetryInterval. Default: 3 attempts, exponential backoff from 0.5s capped
-	// at 8s.
+	// ConnectAttempts/ConnectInterval: SDK connection retries (connection reset/
+	// timeout/429/5xx, before the stream starts), mapped directly to
+	// llm.Config.MaxRetries / RetryInterval. Default 3 attempts, exponential from
+	// 0.5s (capped at 8s).
 	ConnectAttempts int
 	ConnectInterval time.Duration
-	// EmptyAttempts/EmptyInterval map OpenAI-format empty-content retries to
-	// llm.Config.EmptyResponseRetries/EmptyResponseInterval. Default: 2 attempts with the same
-	// exponential backoff.
+	// EmptyAttempts/EmptyInterval: SDK empty-response retries (completed but no
+	// content block, openai format only), mapped to llm.Config.EmptyResponseRetries /
+	// EmptyResponseInterval. Default 2 attempts, same exponential ladder.
 	EmptyAttempts int
 	EmptyInterval time.Duration
-	// StreamAttempts/StreamInterval control project-level same-provider retries before any output
-	// reaches the caller, for dropped streams, overload, or in-stream 429s. Consumed by
-	// server/task_llm.go, invisible to the SDK. Default: 2 attempts, 0.5s exponential backoff capped
-	// at 4s.
+	// StreamAttempts/StreamInterval: same-provider safe-window retries — a layer this
+	// project adds on top of the SDK, replaying a broken/overloaded/in-stream 429 only
+	// when no output has been delivered to the caller yet. Invisible to the SDK;
+	// consumed by server/task_llm.go. Default 2 attempts, exponential from 0.5s
+	// (capped at 4s).
 	StreamAttempts int
 	StreamInterval time.Duration
 }
@@ -99,6 +133,47 @@ const (
 	maxWindowK     = 1000 // cap at 1M tokens (user request)
 )
 
+// FormatOllama marks a LOCAL Ollama server profile. Ollama exposes an
+// OpenAI-compatible Chat Completions endpoint (/v1), so on the wire it speaks
+// llm.FormatOpenAI; the distinct sentinel matters everywhere a profile must be
+// treated as usable WITHOUT an API key — Ollama runs keyless on localhost/LAN.
+// See NeedsAPIKey and NewProvider (which maps it onto FormatOpenAI while
+// forcing our base-URL/key defaults so an empty key never falls back to
+// OpenAI's public endpoint).
+const FormatOllama llm.Format = "ollama"
+
+// DefaultOllamaBaseURL is the base of Ollama's OpenAI-compatible endpoint the
+// provider appends /chat/completions to. Must never end up empty: with an
+// empty BaseURL, the SDK would fall back to OpenAI's public endpoint.
+const DefaultOllamaBaseURL = "http://127.0.0.1:11434/v1"
+
+// ollamaPlaceholderKey is sent as the Bearer token when no key is configured.
+// Ollama ignores authorization, but a concrete value keeps the SDK from
+// falling back to OPENAI_API_KEY (which would silently ship a real cloud key
+// to the local server) and keeps the header stable.
+const ollamaPlaceholderKey = "ollama"
+
+// normalizeOllamaBaseURL maps whatever the operator typed onto the /v1 root the
+// OpenAI-compatible provider expects: it strips a pasted "/chat/completions"
+// suffix, an empty value becomes the local default, and a missing "/v1" is
+// appended so the natural "http://host:11434" also works. Shared by the saved
+// profile path (ConfigFrom) and the environment path (FromEnv): both used to
+// differ, and only the profile path normalized.
+func normalizeOllamaBaseURL(raw string) string {
+	b := strings.TrimRight(strings.TrimSuffix(strings.TrimSpace(raw), "/chat/completions"), "/")
+	if b == "" {
+		return DefaultOllamaBaseURL
+	}
+	if !strings.HasSuffix(b, "/v1") {
+		b += "/v1"
+	}
+	return b
+}
+
+// NeedsAPIKey reports whether this provider format requires an API key to be
+// usable. Ollama (local server) is keyless; every cloud format needs one.
+func (c Config) NeedsAPIKey() bool { return c.Format != FormatOllama }
+
 // CompactionWindow returns the model context window in TOKENS for compaction
 // thresholds, resolved from the user-configured size (ContextWindowK). 0/unset →
 // a 200K default; otherwise clamped to [32K, 1M] so compaction stays effective.
@@ -109,6 +184,22 @@ func (c Config) CompactionWindow() int {
 	}
 	if k < minWindowK {
 		k = minWindowK
+	}
+	if k > maxWindowK {
+		k = maxWindowK
+	}
+	return k * 1000
+}
+
+// ContextWindowTokens returns the model's actual configured context window in
+// tokens (0/unset → 200K, capped at 1M) without the 32K compaction-math floor.
+// llmpool pre-filtering and sidequestion budgets use this so an 8K/16K profile
+// is not treated as 32K — that leak lets an oversize request hit the small
+// model, 400, and never fail over (shouldFailover ignores 400s).
+func (c Config) ContextWindowTokens() int {
+	k := c.ContextWindowK
+	if k <= 0 {
+		k = defaultWindowK
 	}
 	if k > maxWindowK {
 		k = maxWindowK
@@ -128,13 +219,15 @@ func compactionConfig(windowTokens int) *compaction.Config {
 
 // FromEnv resolves the LLM provider config:
 //
-//	ARTEX_LLM_PROVIDER = anthropic|openai (default: inferred from keys)
+//	ARTEX_LLM_PROVIDER = anthropic|openai|openai-responses|ollama (default: inferred from keys)
 //	ARTEX_LLM_MODEL    = model id        (default: per provider)
-//	ARTEX_LLM_BASE_URL = endpoint        (optional)
+//	ARTEX_LLM_BASE_URL = endpoint        (optional; ollama defaults to localhost:11434/v1)
 //	ARTEX_LLM_PROXY    = proxy URL        (optional; http/https/socks5)
-//	ANTHROPIC_API_KEY / OPENAI_API_KEY         = credentials
+//	ANTHROPIC_API_KEY / OPENAI_API_KEY         = credentials (unused for ollama)
 func FromEnv() (Config, bool) {
-	prov := os.Getenv("ARTEX_LLM_PROVIDER")
+	// Case- and space-insensitive: "Ollama" used to miss every case below and
+	// fall through to anthropic, sending ANTHROPIC_API_KEY to the Ollama base URL.
+	prov := strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_LLM_PROVIDER")))
 	anthKey := os.Getenv("ANTHROPIC_API_KEY")
 	oaiKey := os.Getenv("OPENAI_API_KEY")
 
@@ -153,7 +246,8 @@ func FromEnv() (Config, bool) {
 		BaseURL: os.Getenv("ARTEX_LLM_BASE_URL"),
 		Model:   os.Getenv("ARTEX_LLM_MODEL"),
 		Proxy:   strings.TrimSpace(os.Getenv("ARTEX_LLM_PROXY")),
-
+		// Streaming by default; ARTEX_LLM_STREAM=false/0/off explicitly switches to
+		// non-streaming.
 		Stream: !isFalsy(os.Getenv("ARTEX_LLM_STREAM")),
 	}
 	switch prov {
@@ -169,6 +263,16 @@ func FromEnv() (Config, bool) {
 		if c.Model == "" {
 			c.Model = "gpt-5"
 		}
+	case "ollama":
+		c.Format = FormatOllama
+		// Deliberately NOT inheriting OPENAI_API_KEY: a local Ollama ignores the
+		// bearer token, so the only thing the inheritance could do is ship a real
+		// cloud key to the endpoint. A gateway that does require a key can still
+		// be configured as a saved profile with an explicit one.
+		c.BaseURL = normalizeOllamaBaseURL(c.BaseURL)
+		if c.Model == "" {
+			c.Model = "llama3.2"
+		}
 	default:
 		c.Format = llm.FormatAnthropic
 		c.APIKey = anthKey
@@ -176,7 +280,8 @@ func FromEnv() (Config, bool) {
 			c.Model = "claude-opus-4-8"
 		}
 	}
-	if c.APIKey == "" {
+	// Ollama runs without a key: only the cloud formats gate on one.
+	if c.APIKey == "" && c.NeedsAPIKey() {
 		return Config{}, false
 	}
 	return c, true
@@ -192,7 +297,7 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		APIKey:  strings.TrimSpace(apiKey),
 		Proxy:   strings.TrimSpace(proxy),
-		Stream:  true,
+		Stream:  true, // streaming by default; the caller overrides per profile
 	}
 	switch strings.TrimSpace(provider) {
 	case "openai":
@@ -208,6 +313,16 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		c.BaseURL = strings.TrimRight(strings.TrimSuffix(c.BaseURL, "/responses"), "/")
 		if c.Model == "" {
 			c.Model = "gpt-5"
+		}
+	case "ollama":
+		c.Format = FormatOllama
+		// Ollama's OpenAI-compatible endpoint lives at /v1 and the provider
+		// appends "/chat/completions". Never leave it empty: an empty BaseURL
+		// would let the SDK fall back to OpenAI's public endpoint with this
+		// profile's request.
+		c.BaseURL = normalizeOllamaBaseURL(c.BaseURL)
+		if c.Model == "" {
+			c.Model = "llama3.2"
 		}
 	default:
 		c.Format = llm.FormatAnthropic
@@ -230,13 +345,16 @@ func isFalsy(s string) bool {
 	return false
 }
 
-// Provider returns the short provider name ("anthropic"/"openai").
+// Provider returns the short provider name
+// ("anthropic"/"openai"/"openai-responses"/"ollama").
 func (c Config) Provider() string {
 	switch c.Format {
 	case llm.FormatOpenAI:
 		return "openai"
 	case llm.FormatOpenAIResponses:
 		return "openai-responses"
+	case FormatOllama:
+		return "ollama"
 	}
 	return "anthropic"
 }
@@ -245,23 +363,45 @@ func (c Config) Provider() string {
 // limiter lives on the single provider instance — so planner + all workers +
 // main agent (which share this provider) are bounded by one shared rate limit.
 func (c Config) NewProvider() (llm.Provider, error) {
-	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey)
+	client, err := quotaAwareHTTPClient(c.Proxy, c.SessionHeaderKey, c.UserAgent)
 	if err != nil {
 		return nil, err
 	}
+	wireFormat := c.Format
+	baseURL := c.BaseURL
+	apiKey := c.APIKey
+	// Ollama speaks OpenAI's Chat Completions on the wire. Bundle the keyless
+	// defaults here so an Ollama config can never leak toward the SDK's env-
+	// driven fallbacks: BaseURL to OpenAI's public endpoint, APIKey to
+	// OPENAI_API_KEY. A local Ollama ignores the placeholder token; a gateway
+	// that requires one carries a real key in the profile.
+	if wireFormat == FormatOllama {
+		wireFormat = llm.FormatOpenAI
+		if strings.TrimSpace(baseURL) == "" {
+			baseURL = DefaultOllamaBaseURL
+		}
+		if strings.TrimSpace(apiKey) == "" {
+			apiKey = ollamaPlaceholderKey
+		}
+	}
 	lc := llm.Config{
-		Format:     c.Format,
-		BaseURL:    c.BaseURL,
-		APIKey:     c.APIKey,
+		Format:     wireFormat,
+		BaseURL:    baseURL,
+		APIKey:     apiKey,
 		Model:      c.Model,
 		HTTPClient: client,
 	}
-
+	// The thinking on/off and effort fields are each passed through as-is (empty =
+	// the field is not sent). The two are decoupled: send only thinking.type, only
+	// effort, both, or neither.
 	lc.ThinkingType = c.ThinkingType
 	lc.ReasoningEffort = c.ReasoningEffort
-
+	// Field-name selection for the output cap (empty = use max_tokens). The cap's
+	// VALUE is not here: it travels per round with agentcore.Options.MaxTokens; the
+	// provider only decides which key to put it under.
 	lc.MaxTokensField = c.MaxTokensField
-
+	// Retry params share the SDK's semantics (attempts: 0=default/negative=off;
+	// interval: 0=exponential backoff/>0=fixed), passed through verbatim.
 	lc.MaxRetries = c.Retry.ConnectAttempts
 	lc.RetryInterval = c.Retry.ConnectInterval
 	lc.EmptyResponseRetries = c.Retry.EmptyAttempts
@@ -295,9 +435,8 @@ func IsQuotaExhaustedMessage(message string) bool {
 		"insufficient_quota", "quota_exceeded", "quota exceeded", "quota exhausted",
 		"exceeded your current quota", "billing_hard_limit_reached",
 		"billing hard limit", "billing_not_active", "credit balance", "insufficient credit",
-		"insufficient balance", "insufficient account balance", "balance is too low", "payment required", "status 402",
-
-		"余额不足", "额度不足", "额度已用尽", "欠费",
+		"insufficient balance", "balance is too low", "payment required", "status 402",
+		"insufficient funds", "out of credit", "credit used up", "in arrears",
 	}
 	for _, marker := range markers {
 		if strings.Contains(message, marker) {
@@ -323,6 +462,9 @@ type quotaAwareTransport struct {
 	// carries; its value is the session id read from the request context. Empty
 	// disables it. See Config.SessionHeaderKey.
 	sessionHeaderKey string
+	// userAgent, when non-empty, is set as the User-Agent header on every request.
+	// Empty leaves the default UA untouched. See Config.UserAgent.
+	userAgent string
 }
 
 func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -334,6 +476,11 @@ func (t quotaAwareTransport) RoundTrip(req *http.Request) (*http.Response, error
 		if sid := transcript.SessionIDFrom(req.Context()); sid != "" {
 			req.Header.Set(t.sessionHeaderKey, sid)
 		}
+	}
+	// Custom User-Agent: override only when configured, so an empty value keeps the
+	// underlying transport's default UA exactly as before.
+	if t.userAgent != "" {
+		req.Header.Set("User-Agent", t.userAgent)
 	}
 	// When LLM recording is on, the Recorder puts a Capture on the context so the
 	// raw wire bodies can be persisted. This is the only layer that still sees
@@ -387,11 +534,11 @@ func requestBodySnapshot(req *http.Request) string {
 	return string(b)
 }
 
-func quotaAwareHTTPClient(proxy, sessionHeaderKey string) (*http.Client, error) {
+func quotaAwareHTTPClient(proxy, sessionHeaderKey, userAgent string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	proxy = strings.TrimSpace(proxy)
 	if proxy == "" {
-		transport.Proxy = nil
+		transport.Proxy = nil // empty = direct; no fallback to the HTTP_PROXY/HTTPS_PROXY env vars
 	} else {
 		proxyURL, err := url.Parse(proxy)
 		if err != nil {
@@ -406,18 +553,47 @@ func quotaAwareHTTPClient(proxy, sessionHeaderKey string) (*http.Client, error) 
 		}
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
-	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey)}}, nil
+	return &http.Client{Transport: quotaAwareTransport{base: transport, sessionHeaderKey: strings.TrimSpace(sessionHeaderKey), userAgent: strings.TrimSpace(userAgent)}}, nil
 }
 
+// MaxUserAgentLen bounds a custom User-Agent value. Generous for real UA strings
+// while keeping a pathological value out of every outbound request.
+const MaxUserAgentLen = 256
+
+// ValidateUserAgent trims a custom User-Agent and returns the cleaned value. An
+// empty/blank input is valid and means "no override" (keep the default UA). A
+// non-empty value is rejected when it exceeds MaxUserAgentLen or contains any
+// control character (including CR/LF, which would allow header injection).
+func ValidateUserAgent(raw string) (string, error) {
+	ua := strings.TrimSpace(raw)
+	if ua == "" {
+		return "", nil
+	}
+	if len(ua) > MaxUserAgentLen {
+		return "", fmt.Errorf("user agent too long: %d bytes (max %d)", len(ua), MaxUserAgentLen)
+	}
+	for _, r := range ua {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("user agent contains a control character")
+		}
+	}
+	return ua, nil
+}
+
+// logTestConnection prints the raw HTTP status code(s) and response body of a
+// connection test to the server log, so "click test" leaves a diagnosable trail of
+// exactly what the gateway returned — 401 bodies, quota text, empty frames — not
+// just the collapsed ok/err the UI shows. Bodies are clipped to keep a chatty
+// SSE stream from flooding the log.
 func logTestConnection(c Config, capt *llmrec.Capture) {
 	attempts := capt.Attempts()
 	if len(attempts) == 0 {
-		log.Printf("[llm-test] %s / %s @ %s - no HTTP request sent (configuration parsing or connection failed)",
+		log.Printf("[llm-test] %s / %s @ %s — no HTTP request was ever sent (config resolution or connection setup failed)",
 			c.Provider(), c.Model, c.BaseURL)
 		return
 	}
 	for i, a := range attempts {
-		log.Printf("[llm-test] %s / %s @ %s - attempt %d/%d HTTP %d\nResponse body: %s",
+		log.Printf("[llm-test] %s / %s @ %s — attempt %d/%d HTTP %d\nresponse body: %s",
 			c.Provider(), c.Model, c.BaseURL, i+1, len(attempts), a.Status, clipBody(a.Body))
 	}
 }
@@ -426,12 +602,17 @@ func logTestConnection(c Config, capt *llmrec.Capture) {
 // the head of an SSE stream while bounding a runaway response.
 func clipBody(s string) string {
 	s = strings.TrimSpace(s)
+	// One log record per attempt. A body that contains a newline would
+	// otherwise look like a second log line.
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
 	if s == "" {
 		return "(empty)"
 	}
 	const max = 4096
 	if len(s) > max {
-		return s[:max] + fmt.Sprintf("...(truncated, %d bytes total)", len(s))
+		return s[:max] + fmt.Sprintf("…(truncated, %d bytes total)", len(s))
 	}
 	return s
 }
@@ -446,31 +627,51 @@ func TestConnection(ctx context.Context, c Config) (time.Duration, string, error
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-
+	// Capture the raw wire messages: what a connection test most needs to see is
+	// exactly what the gateway returned (status code + response body), which is gone
+	// once norma decodes the response into StreamEvents. quotaAwareTransport finds
+	// this Capture on the context and fills in each HTTP attempt's status and body.
 	ctx, capt := llmrec.NewCapture(ctx)
 	defer logTestConnection(c, capt)
-	// A one-shot connection test bypasses the agentcore session loop. Attach a random session ID so
-	// configured SessionHeaderKey endpoints (such as opencode zen requiring x-opencode-session) use
-	// the same header path as real chats. Endpoints without the header ignore it.
+	// A connection test is a one-shot path that bypasses agentcore's session loop, so
+	// nobody attaches a session id to the context. For endpoints configured with a
+	// SessionHeaderKey (e.g. opencode zen mandates the x-opencode-session header and
+	// rejects with 400 MissingSessionID without it), this caused the "conversations
+	// work, but clicking test gives a 400" discrepancy. Here we attach a one-time
+	// random session id so the test uses the exact same header logic as a real
+	// conversation; endpoints without a SessionHeaderKey don't read it, no side
+	// effects.
 	ctx = transcript.WithSessionID(ctx, "conntest-"+transcript.NewSessionID())
 	start := time.Now()
-
+	// MaxTokens must be generous: reasoning models (e.g. deepseek-v4-pro) emit a long
+	// stretch of thinking before answering (measured ~2900 tokens even for a one-word
+	// "ping"). Given only 32, the model stays stuck "thinking" until it hits the
+	// output cap (finish=length) and gets truncated — the connection test still passes
+	// (err=nil) but shows as a messy "interrupted/length/resume". Give it enough
+	// budget to emit OK cleanly (finish=stop).
+	// EscalateMaxTokens stays false: don't raise the cap and retry on truncation, to
+	// avoid burning tokens in a resume loop.
 	reply, err := agentcore.Run(ctx, agentcore.Options{
 		Provider:       prov,
-		SystemPrompt:   []string{"This is a connection test. Output only the two characters OK. Do not reason, explain, or add anything else."},
+		SystemPrompt:   []string{"You are a connection test. Just output the two characters OK — no thinking, no explanation, nothing else."},
+		Tools:          []actool.CoreTool{}, // not nil: nil means the SDK's unconfined file and shell tools
 		PermissionMode: acperm.ModeBypass,
 		MaxTurns:       1,
 		MaxTokens:      8192,
-		NonStreaming:   !c.Stream,
+		NonStreaming:   !c.Stream, // use this profile's real send/receive mode for the connection test
 	}, "ping")
 	lat := time.Since(start)
 	if err != nil {
 		return lat, "", err
 	}
-
+	// err==nil is not enough: requests that go through while the model emits nothing
+	// at all really happen (thinking burned the whole budget, the body got swallowed
+	// by a safety policy, a compatibility layer dropped the content). Such a config
+	// means "no replies" in conversations, yet the test would report success — exactly
+	// the discrepancy this check eliminates. No visible body = fail.
 	reply = strings.TrimSpace(reply)
 	if reply == "" {
-		return lat, "", fmt.Errorf("Model returned no reply content (request succeeded but no text was returned)")
+		return lat, "", fmt.Errorf("the model returned no content (the request went through, but no text was returned)")
 	}
 	return lat, reply, nil
 }

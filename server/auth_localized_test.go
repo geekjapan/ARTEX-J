@@ -59,7 +59,6 @@ func TestAuthErrorConstantsLocalized(t *testing.T) {
 		"authErrBadCredential":         authErrBadCredential,
 		"authErrPasswordTooShort":      authErrPasswordTooShort,
 		"authErrSetupTokenInvalid":     authErrSetupTokenInvalid,
-		"authErrTooManyAttempts":       authErrTooManyAttempts,
 		"authErrPasswordTooLong":       authErrPasswordTooLong,
 		"authErrDataSourceUnavailable": authErrDataSourceUnavailable,
 	}

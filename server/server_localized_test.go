@@ -110,7 +110,7 @@ func TestServerHandlersResponsesLocalized(t *testing.T) {
 			name: "createTask/source-limit",
 			req: func() *http.Request {
 				r := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(
-					`{"goal":"Goal","source_task_ids":["1","2","3","4","5","6","7","8","9"]}`))
+					`{"goal":"Assess the login flow of app.example.com and report any authentication bypass found there","source_task_ids":["1","2","3","4","5","6","7","8","9"]}`))
 				return r
 			},
 			handler: func(s *Server) http.HandlerFunc { return s.createTask },
@@ -122,7 +122,7 @@ func TestServerHandlersResponsesLocalized(t *testing.T) {
 			name: "createTask/source-invalid",
 			req: func() *http.Request {
 				r := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(
-					`{"goal":"Goal","source_task_ids":["abc"]}`))
+					`{"goal":"Assess the login flow of app.example.com and report any authentication bypass found there","source_task_ids":["abc"]}`))
 				return r
 			},
 			handler: func(s *Server) http.HandlerFunc { return s.createTask },
@@ -134,7 +134,7 @@ func TestServerHandlersResponsesLocalized(t *testing.T) {
 			name: "createTask/source-not-found",
 			req: func() *http.Request {
 				r := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(
-					`{"goal":"Goal","source_task_ids":["999"]}`))
+					`{"goal":"Assess the login flow of app.example.com and report any authentication bypass found there","source_task_ids":["999"]}`))
 				return r
 			},
 			handler: func(s *Server) http.HandlerFunc { return s.createTask },
@@ -149,7 +149,7 @@ func TestServerHandlersResponsesLocalized(t *testing.T) {
 				for i := range ids {
 					ids[i] = fmt.Sprintf("%d", i+1)
 				}
-				body := `{"goal":"Goal","company_ids":[` + strings.Join(ids, ",") + `]}`
+				body := `{"goal":"Assess the login flow of app.example.com and report any authentication bypass found there","company_ids":[` + strings.Join(ids, ",") + `]}`
 				return httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(body))
 			},
 			handler: func(s *Server) http.HandlerFunc { return s.createTask },
@@ -161,7 +161,7 @@ func TestServerHandlersResponsesLocalized(t *testing.T) {
 			name: "createTask/llm-profile-invalid",
 			req: func() *http.Request {
 				r := httptest.NewRequest(http.MethodPost, "/api/tasks", strings.NewReader(
-					`{"goal":"Goal","llm_profile_ids":[0]}`))
+					`{"goal":"Assess the login flow of app.example.com and report any authentication bypass found there","llm_profile_ids":[0]}`))
 				return r
 			},
 			handler: func(s *Server) http.HandlerFunc { return s.createTask },

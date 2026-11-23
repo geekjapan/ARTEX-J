@@ -1,12 +1,12 @@
-
-
-
-
-
-
-
-
-
+/**
+ * api-recon coverage-mode preload script — reference template
+ *
+ * ⚠ Not a turnkey product: adjust for the target site before injecting.
+ * Common edits: loginPathRe, stubs, neutralize.fields/success, apiPattern, mockTier, forward
+ *
+ * document-start injection (CDP addScriptToEvaluateOnNewDocument or a userscript)
+ * CONFIG fields should be kept in sync with recon/config.json
+ */
 (function () {
   'use strict';
 
@@ -22,15 +22,15 @@
     stubs: [],
     apiPattern: /\/(api|apis|v\d+|dev|internal|graphql)\//i,
     apiFallbackRe: /^\/(api|apis|v\d+|dev|internal)\//i,
-
-    recordDetail: true,           // Record method, URL, headers, body, and response.
+    // API discovery enhancements: fetch/XHR hooks, request-header and response recording
+    recordDetail: true,           // record method/url/headers/body/response in detail
     respMax: 600,
-    extractUrlsFromResponse: true, // Extract nested URLs from JSON responses.
-    neutralizeVueRouter: true,    // Neutralize Vue beforeEach/push login redirects.
+    extractUrlsFromResponse: true, // dig nested URLs out of JSON responses
+    neutralizeVueRouter: true,    // neutralize Vue beforeEach/push login redirects
     observe: {
-      storageReads: false,        // Observe localStorage.getItem to identify session keys.
-      cookieReads: false,         // Observe document.cookie reads.
-      xhrHeaders: true,           // Record XHR setRequestHeader.
+      storageReads: false,        // observe localStorage.getItem (helps confirm session key names)
+      cookieReads: false,         // observe document.cookie reads
+      xhrHeaders: true,           // record XHR setRequestHeader
     },
   };
 
@@ -79,7 +79,7 @@
     return url && CONFIG.loginPathRe.test(String(url));
   }
 
-
+  // --- redirect neutralization ---
   (function neutralizeNativeNavigation() {
     const rawAssign = Location.prototype.assign;
     const rawReplace = Location.prototype.replace;
@@ -119,7 +119,7 @@
     window.close = function () {};
   })();
 
-
+  // --- Vue Router login-redirect neutralization ---
   function neutralizeVueRouter() {
     if (!CONFIG.neutralizeVueRouter) return;
     try {
@@ -149,7 +149,7 @@
 
   function runPostLoadHooks() {
     neutralizeVueRouter();
-
+    // business-layer navigation functions (goPage / navigateTo etc.)
     ['goPage', 'navigateTo', 'jumpTo', 'redirectTo'].forEach(function (name) {
       if (typeof window[name] !== 'function' || window[name].__apiReconWrapped) return;
       const raw = window[name];
@@ -165,7 +165,7 @@
   document.addEventListener('DOMContentLoaded', runPostLoadHooks);
   window.addEventListener('load', runPostLoadHooks);
 
-
+  // --- Observation hooks: help discover session key names and request headers (optional; storage/cookie off by default) ---
   if (CONFIG.observe && CONFIG.observe.storageReads) {
     const rawGet = Storage.prototype.getItem;
     Storage.prototype.getItem = function (key) {
@@ -188,8 +188,8 @@
     }
   }
 
-
-  const NEGATIVE_RE = /\u672a\u767b\u5f55|\u672a\u6388\u6743|\u6388\u6743|not\s*login|unauthorized|forbidden/i;
+  // --- Mock helpers ---
+  const NEGATIVE_RE = /not\s*logged\s*in|not\s*authorized|authorized|not\s*login|unauthorized|forbidden/i;
   const tier = CONFIG.mockTier || 'L1+L2';
 
   function patchJsonBody(text) {
@@ -244,7 +244,7 @@
     if (s.match && !s._re) s._re = new RegExp(s.match);
   });
 
-
+  // --- fetch Hook ---
   const rawFetch = window.fetch;
   window.fetch = async function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -284,7 +284,7 @@
     return resp;
   };
 
-
+  // --- XHR Hook ---
   const rawOpen = XMLHttpRequest.prototype.open;
   const rawSend = XMLHttpRequest.prototype.send;
   const rawSetHeader = XMLHttpRequest.prototype.setRequestHeader;

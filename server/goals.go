@@ -23,12 +23,20 @@ type goalSpec struct {
 }
 
 const (
-	goalBreakdownRound0Summary       = "Initial goal decomposition"
-	queuedConcurrencyLimitSummaryFmt = "Queued: the concurrency limit of %d was reached; starts automatically when a slot opens"
-	queuedNoLLMSummary               = "Queued: no runnable LLM configuration; starts automatically when configuration is restored"
-	queuedFIFOSummary                = "Queued: earlier tasks are waiting; starts automatically in FIFO order"
+	goalBreakdownRound0Summary       = "round 0 goal decomposition"
+	queuedConcurrencyLimitSummaryFmt = "Queued: concurrency limit %d reached; starts automatically once a slot frees up"
+	queuedNoLLMSummary               = "Queued: no runnable LLM configuration right now; starts automatically once one is available"
+	queuedFIFOSummary                = "Queued: earlier tasks are already waiting; starts automatically in FIFO order"
 )
 
+// launchTask runs the shared post-creation sequence for a task created via ANY
+// path (HTTP createTask or orchestration spawn_task), avoiding copy-paste in both places:
+//  1. seed the root assets to feed the event-driven loop;
+//  2. an optional seed intent so the worker starts without waiting for the first planner round;
+//  3. decompose goals asynchronously in the background (emit a "round 0 goal decomposition" round + LLM decomposition steps + each goal, visible in the UI),
+//     then engine.Run once done — the engine starts only after the goal nodes are ready, avoiding a race where the planner runs before the goals exist.
+//
+// Asynchronous (goroutine) so the caller returns immediately; both paths behave the same: the task exists in seconds and goals decompose in the background.
 func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	if !s.engine.beginTaskOperation(t.ID) {
 		return
@@ -181,8 +189,8 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	// this ordering, its already-running worker loops can claim the newly-opened
 	// intent in the gap between status=running and queued=true.
 	if shouldQueue || wasTerminal || wasPaused || wasQueued {
-		s.engine.Pause(t.ID, agent.Causef("queued_for_admission", "Task awaiting run admission",
-			"The task is waiting for queue or admission state to commit. This execution stopped; intents will only be claimed after a run slot is obtained"))
+		s.engine.Pause(t.ID, agent.Causef("queued_for_admission", "task waiting for admission to run",
+			"the task is waiting on the concurrency queue or for its admission status to commit; this execution has stopped, and intents are claimed again only once it holds a run slot"))
 	}
 
 	status := lifecycle.Status
@@ -200,6 +208,10 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 		// matching Engine gates before either parking it in FIFO or starting work;
 		// otherwise the old settling flag would make every worker skip forever.
 		s.engine.resetTimeoutRevival(t.ID)
+	}
+	if wasTerminal && status == "running" {
+		// done/failed -> running: the previous run's settle state must not gate the new one.
+		s.engine.resetSettledRun(t.ID)
 	}
 	if shouldQueue {
 		if !wasQueued {
@@ -270,11 +282,11 @@ func (s *Server) reconcileConcurrency() {
 				continue
 			}
 			mode := s.resumeAdmissionMode(task)
-			s.engine.Pause(task.ID, agent.Causef("llm_unavailable_queued", "LLM unavailable; task queued",
-				"The task cannot resolve a runnable Planner/Worker LLM. Its concurrency slot was released; it will resume in queue order when configuration is restored"))
+			s.engine.Pause(task.ID, agent.Causef("llm_unavailable_queued", "LLM unavailable, task moved to the wait queue",
+				"the task currently cannot resolve a runnable Planner/Worker LLM and has released its concurrency slot; it continues in queue order once the configuration recovers"))
 			if err := s.m.EnqueueTask(task.ID, mode); err != nil {
 				s.engine.Resume(task)
-				log.Printf("[concurrency] task %s failed to queue while LLM unavailable: %v", task.ID, err)
+				log.Printf("[concurrency] task %s failed to enqueue due to LLM unavailability: %v", task.ID, err)
 				continue
 			}
 			s.engine.emitActivity(task, db.Activity{Worker: "system", Kind: "text",
@@ -350,12 +362,18 @@ func (s *Server) reconcileConcurrency() {
 	}
 }
 
+// reviveTask brings a stopped task back to running: pull a terminal state (done/failed/timeout) back to running,
+// lift the pause, and (re)start the engine loop + wake it. A task already running and not paused: only one Notify
+// inside Run, nearly side-effect free. Used by "main agent set_goals adds a goal" and "rerun a blocked intent".
+//
+// Why revival must be explicit: the terminal-state gate of the planner/worker loops (engine.go)
+// swallows ordinary notifies — graph edits + Notify cannot wake a task judged complete; after a restart its goroutine may be gone, hence Run.
 func (s *Server) reviveTask(t *Task) {
 	if t == nil {
 		return
 	}
 	if _, err := s.admitTask(t, "resume"); err != nil {
-		log.Printf("[revive] task %s recovery failed: %v", t.ID, err)
+		log.Printf("[revive] task %s failed to revive: %v", t.ID, err)
 	}
 }
 
@@ -394,7 +412,7 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 		// as a single goal so the task still has something to judge against. This is the
 		// only path that writes here — decomposed goals are already persisted by the tool.
 		if g := strings.TrimSpace(t.Goal); g != "" {
-			log.Printf("[goals] task %s: LLM goal decomposition returned no goals; using the original goal as a single goal", t.ID)
+			log.Printf("[goals] task %s: LLM goal decomposition produced nothing, falling back to the raw goal as a single goal", t.ID)
 			origin, _ := t.Store.OriginFactID()
 			id, _ := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
 			if origin > 0 && id > 0 {

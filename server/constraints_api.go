@@ -9,6 +9,12 @@ import (
 	"github.com/Autumn-27/artex/db"
 )
 
+// Human CRUD endpoints for the overview "Constraint Management" card + injection-scope
+// switch parsing. Operational constraints (allow/deny) share the task_constraints table
+// with the agent-side set_constraints tool; here a human edits them in the UI. Constraints
+// are prompt context only — edits do [not] notify the planner; the next planning round reads the table anyway (product decision). Each handler uses beginTaskOperation/decInflight to avoid racing task deletion (matching goal/intent CRUD).
+
+// Settings keys for the injection-scope switches, both on by default (GetBool's second arg = true).
 const (
 	settingConstraintsInjectPlanner = "constraints_inject_planner"
 	settingConstraintsInjectWorker  = "constraints_inject_worker"
@@ -22,6 +28,8 @@ const (
 	errConstraintKindInvalid        = "The kind value must be either allow or deny"
 )
 
+// constraintInjectPlanner / constraintInjectWorker report whether operational constraints
+// are injected into the given agent's system prompt (default on). Passed to planner/worker as resolvers: read every round, so toggling takes effect immediately.
 func (s *Server) constraintInjectPlanner() bool {
 	return s.m.pg.GetBool(settingConstraintsInjectPlanner, true)
 }
@@ -30,6 +38,7 @@ func (s *Server) constraintInjectWorker() bool {
 	return s.m.pg.GetBool(settingConstraintsInjectWorker, true)
 }
 
+// listConstraints returns all operational constraints of this task (allow first, then deny).
 func (s *Server) listConstraints(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -44,6 +53,7 @@ func (s *Server) listConstraints(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"constraints": constraintDTOs(rows)})
 }
 
+// addConstraint manually adds one operational constraint (kind=allow|deny). Does not notify the planner.
 func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -82,6 +92,7 @@ func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(id, 10), Kind: kind, Text: text, Origin: "human"})
 }
 
+// editConstraint manually edits one constraint (kind + text). Does not notify the planner.
 func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -124,6 +135,7 @@ func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, ConstraintDTO{ID: strconv.FormatInt(cid, 10), Kind: kind, Text: text})
 }
 
+// deleteConstraint manually deletes one constraint. Does not notify the planner.
 func (s *Server) deleteConstraint(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {

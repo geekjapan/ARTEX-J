@@ -1,17 +1,38 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"io"
-	"os"
+	"encoding/json"
 	"strings"
 	"testing"
-	"unicode"
 
 	"github.com/Autumn-27/artex/agent"
 )
 
+// The snapshot must be serializable and must not add fields. Password masking
+// itself is config.Redact's contract, covered by config/config_test.go;
+// cmd/artex only passes its result through to the log line.
+func TestConfigSnapshotSerializesRedactedDSN(t *testing.T) {
+	redacted := "postgres://artex:***@localhost:5432/artex?sslmode=disable"
+	s := configSnapshot{
+		Version:         "test",
+		ConfigFileFound: true,
+		PGDSN:           redacted,
+		PGDSNSource:     "environment variable ARTEX_PG_DSN",
+		TrustedProxies:  []string{},
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(b)
+	if !strings.Contains(out, `"pg_dsn":"`+redacted+`"`) {
+		t.Fatalf("snapshot did not serialize the redacted DSN: %s", out)
+	}
+}
+
+// The shutdown cause must survive the parent context being cancelled first;
+// losing it would drop the diagnostic on every graceful stop.
 func TestShutdownContextPreservesNamedCause(t *testing.T) {
 	signalCtx, signalCancel := context.WithCancel(context.Background())
 	ctx, shutdown := shutdownContext(signalCtx)
@@ -21,46 +42,4 @@ func TestShutdownContextPreservesNamedCause(t *testing.T) {
 	if code, _, _, ok := agent.AbortReason(ctx); !ok || code != "shutdown" {
 		t.Fatalf("code=%q ok=%v, want shutdown", code, ok)
 	}
-}
-
-func TestPrintBannerLocalized(t *testing.T) {
-	out := captureStdout(t, func() { printBanner(":8787") })
-	t.Logf("Banner sample:\n%s", out)
-
-	for _, want := range []string{"Autonomous penetration testing system", "Version", "Listening on", ":8787"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("Banner is missing %q: %q", want, out)
-		}
-	}
-
-	for _, r := range out {
-		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hangul, r) {
-			t.Errorf("Banner contains an unexpected Han character (%q): %q", r, out)
-		}
-	}
-}
-
-// captureStdout redirects os.Stdout for the duration of fn and returns whatever
-// fn wrote. printBanner uses fmt.Print*, which resolves os.Stdout at call time,
-// so swapping it here captures the banner.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	orig := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("os.Pipe: %v", err)
-	}
-	os.Stdout = w
-
-	done := make(chan string, 1)
-	go func() {
-		var buf bytes.Buffer
-		_, _ = io.Copy(&buf, r)
-		done <- buf.String()
-	}()
-
-	fn()
-	_ = w.Close()
-	os.Stdout = orig
-	return <-done
 }

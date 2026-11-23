@@ -34,10 +34,8 @@
 #                               cmd/artex/main.go). The CA is the trust anchor of an
 #                               adversary-in-the-middle traffic recorder (ATT&CK
 #                               T1557).
-#   3. Log markers            the enrichment prober UA `artex-enrich/1.0`
-#                               (enrich/enrich.go), the self-update egress UA
-#                               `artex-selfupdate` (selfupdate/github.go), and the
-#                               platform-guard audit marker (guard/guard.go) in the
+#   3. Log markers            the platform-guard audit marker (guard/guard.go),
+#                               and its legacy hyphen form from older builds, in the
 #                               log file(s) you point it at. Rotated logs that
 #                               logrotate compressed as .gz/.bz2/.xz are read
 #                               through their standard-library codec so their
@@ -109,24 +107,14 @@ BLOBS_RELDIR = "_blobs"
 # Log markers. The guard marker is the original (untranslated) framing string the
 # platform guard writes to the audit log on a blocked tool call (guard/guard.go);
 # it is kept verbatim here because that is the exact byte sequence a responder
-# greps for, and translating it would stop the match.
+# greps for, and translating it would stop the match. "legacy" lists the forms
+# older builds wrote, so historical logs still match. The enrichment prober UA
+# `artex-enrich/1.0` and the self-update UA `artex-selfupdate` are no longer
+# emitted by current source (legacy, older builds only), so they are not checked.
 LOG_MARKERS = [
     {
-        "value": "artex-enrich/1.0",
-        "title": "enrichment prober User-Agent",
-        "source": "enrich/enrich.go",
-        "severity": "high",
-        "caveat": "An operator can change the User-Agent; absence is not safety.",
-    },
-    {
-        "value": "artex-selfupdate",
-        "title": "self-update egress User-Agent",
-        "source": "selfupdate/github.go",
-        "severity": "medium",
-        "caveat": "Seen in outbound logs from a host running ARTEX; the string is configurable.",
-    },
-    {
-        "value": "[ARTEX platform control - not target defense]",
+        "value": "[ARTEX platform control, not target defense]",
+        "legacy": ["[ARTEX platform control - not target defense]"],
         "title": "platform-guard audit-log framing marker",
         "source": "guard/guard.go",
         "severity": "high",
@@ -373,7 +361,7 @@ def scan_logs(logs, log_dirs):
             continue
         # Stream line by line instead of f.read(): the sanctioned log targets are
         # whole syslogs (--log /var/log/syslog) that can be hundreds of MB, and all
-        # three markers live within a single line, so a line at a time keeps memory
+        # markers live within a single line, so a line at a time keeps memory
         # bounded to one line while matching exactly what a full read would.
         # open_log_stream transparently decompresses a .gz/.bz2/.xz rotated log so
         # its history is scanned too. Report each marker at most once per file (the
@@ -385,14 +373,16 @@ def scan_logs(logs, log_dirs):
                     for marker in LOG_MARKERS:
                         if marker["value"] in fired:
                             continue
-                        if marker["value"] in line:
+                        hit = next((v for v in [marker["value"], *marker.get("legacy", [])]
+                                    if v in line), None)
+                        if hit is not None:
                             fired.add(marker["value"])
                             findings.append(
                                 Finding(
                                     "log-marker",
                                     marker["severity"],
                                     f"ARTEX {marker['title']} in log",
-                                    f"{path!r} contains {marker['value']!r}",
+                                    f"{path!r} contains {hit!r}",
                                     marker["source"],
                                     marker["caveat"],
                                 )
@@ -763,12 +753,15 @@ def self_test():
         # 3. log markers
         logpath = os.path.join(tmp, "app.log")
         with open(logpath, "w", encoding="utf-8") as f:
-            f.write("GET / HTTP/1.1 artex-enrich/1.0\n")
-            f.write("outbound artex-selfupdate to release host\n")
-            f.write("blocked: " + LOG_MARKERS[2]["value"] + " this operation is denied\n")
+            f.write("blocked: " + LOG_MARKERS[0]["value"] + " this operation is denied\n")
             f.write("a normal line with no markers\n")
         lf, _ = scan_logs([logpath], [])
-        check("logs: all three markers fire", len(lf) == 3)
+        check("logs: the guard marker fires", len(lf) == 1)
+        legacypath = os.path.join(tmp, "legacy.log")
+        with open(legacypath, "w", encoding="utf-8") as f:
+            f.write("blocked: " + LOG_MARKERS[0]["legacy"][0] + " this operation is denied\n")
+        llf, _ = scan_logs([legacypath], [])
+        check("logs: the legacy guard marker of older builds fires", len(llf) == 1)
 
         # 3b. rotated (compressed) logs under a --log-dir are scanned too, not
         # silently skipped. A responder pointing at /var/log/artex expects the
@@ -777,19 +770,20 @@ def self_test():
         # plaintext current log, a .gz, a .bz2, and an .xz rotation.
         rot = os.path.join(tmp, "rotated")
         os.makedirs(rot)
+        marker = LOG_MARKERS[0]["value"]
         with open(os.path.join(rot, "artex.log"), "w", encoding="utf-8") as f:
-            f.write("outbound artex-selfupdate to release host\n")
+            f.write("blocked: " + marker + " this operation is denied\n")
         with gzip.open(os.path.join(rot, "artex.log.1.gz"), "wt", encoding="utf-8") as f:
-            f.write("GET / HTTP/1.1 artex-enrich/1.0\n")
+            f.write("blocked: " + marker + " this operation is denied\n")
         with bz2.open(os.path.join(rot, "artex.log.2.bz2"), "wt", encoding="utf-8") as f:
-            f.write("blocked: " + LOG_MARKERS[2]["value"] + " this operation is denied\n")
+            f.write("blocked: " + marker + " this operation is denied\n")
         with lzma.open(os.path.join(rot, "artex.log.3.xz"), "wt", encoding="utf-8") as f:
-            f.write("another GET / artex-enrich/1.0 probe\n")
+            f.write("blocked again: " + marker + " this operation is denied\n")
         rf, rskip = scan_logs([], [rot])
-        rtitles = [f.title for f in rf]
+        rdetails = [f.detail for f in rf]
         check("rotated: plaintext + .gz + .bz2 + .xz markers all fire via --log-dir", len(rf) == 4)
-        check("rotated: the .gz/.xz enrichment markers (missed by a plain read) are found",
-              sum("enrichment prober" in t for t in rtitles) == 2)
+        check("rotated: the .gz/.xz markers (missed by a plain read) are found",
+              sum((".gz'" in d) or (".xz'" in d) for d in rdetails) == 2)
         check("rotated: nothing is reported as skipped when every file has a stdlib codec", rskip == [])
 
         # 3c. a format with no stdlib codec (.zst) is reported as skipped, never
