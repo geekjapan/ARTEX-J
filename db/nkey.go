@@ -10,6 +10,10 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
+// Normalized natural keys (nkey): ported from the old graph/id.go, dropping the
+// StableID hash (PG uses a BIGSERIAL primary key + UNIQUE(type, nkey) for dedup).
+// A child asset's nkey embeds its parent asset's int64 id, encoding the hierarchy into the key.
+
 func DomainKey(fqdn string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(fqdn)), ".")
 }
@@ -17,8 +21,10 @@ func DomainKey(fqdn string) string {
 func IPKey(ip string) string { return strings.TrimSpace(ip) }
 
 // RootDomain returns the registrable domain (eTLD+1) for a host and whether the
-// host itself IS that apex. IP literals and unclassifiable hosts (localhost, internal, or non-ICANN
-// TLDs) return unchanged with isApex=true rather than being treated as subdomains.
+// host itself IS that apex (§3.1). Edge cases (§3.1 edge handling): an IP literal or a
+// host publicsuffix can't classify (localhost / internal / non-ICANN TLD) is
+// returned unchanged as its own root with isApex=true — best-effort, never treated
+// as a subdomain.
 func RootDomain(host string) (root string, isApex bool) {
 	h := DomainKey(host)
 	if h == "" || net.ParseIP(h) != nil {
@@ -51,9 +57,10 @@ func ParameterKey(endpointID int64, location, name string) string {
 	return itoa(endpointID) + "|" + strings.ToLower(location) + "|" + name
 }
 
-// NormalizeParamName uses lowercase and trimming for endpoint parameter identity. It does not merge
-// synonyms such as userId/user_id/uid. Writes and queries share this normalization for reproducible
-// lookups.
+// NormalizeParamName normalizes a parameter name (the "same reference" judgment for
+// endpoint.params elements). Rule: lower + trim, no synonym merging (userId/user_id/uid
+// count as different). Writes and queries share this implementation, so "find same-company
+// endpoints by parameter name" is reproducible.
 func NormalizeParamName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }

@@ -6,10 +6,10 @@ import (
 	"strconv"
 )
 
-var ErrInterceptTaskDeleted = errors.New("Task was deleted or archived")
-var ErrInterceptSessionDeleted = errors.New("The associated session or execution record was deleted or does not exist")
+var ErrInterceptTaskDeleted = errors.New("task has been deleted or archived")
+var ErrInterceptSessionDeleted = errors.New("the corresponding session or execution record has been deleted or does not exist")
 
-var ErrInterceptExecutionUnavailable = errors.New("No uniquely associated original tool call found; the record may have been deleted or the old approval did not save its association ID")
+var ErrInterceptExecutionUnavailable = errors.New("no uniquely relatable original tool call found; the record may have been deleted, or a legacy approval did not store the correlation ID")
 
 // InterceptExecution is a navigation target read from original activity rows.
 // It is not model context and never falls back to matching command text.

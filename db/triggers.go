@@ -21,13 +21,13 @@ type AgentTrigger struct {
 	OnTaskTimeout      bool       `json:"on_task_timeout"`
 	OnToolCall         bool       `json:"on_tool_call"`
 	OnTaskCreate       bool       `json:"on_task_create"`
-	IntervalMessage    string     `json:"interval_message"`
+	IntervalMessage    string     `json:"interval_message"` // independent user message per trigger condition
 	FindingMessage     string     `json:"finding_message"`
 	GoalMessage        string     `json:"goal_message"`
 	TaskTimeoutMessage string     `json:"task_timeout_message"`
 	ToolCallMessage    string     `json:"tool_call_message"`
 	TaskCreateMessage  string     `json:"task_create_message"`
-	ToolNames          []string   `json:"tool_names"`
+	ToolNames          []string   `json:"tool_names"` // selected tool key list (stored as JSON text in the DB)
 	LastFire           *time.Time `json:"last_fire,omitempty"`
 }
 
@@ -153,13 +153,13 @@ type TaskEvent struct {
 	TaskID     int64  `json:"task_id"`
 	TaskDesc   string `json:"task_description"`
 	TaskGoal   string `json:"task_goal"`
-	Summary    string `json:"summary"`   // finding summary / goal text
-	VulnClass  string `json:"vulnclass"` // finding only
-	Severity   string `json:"severity"`  // finding only
-	Tool       string `json:"tool"`      // tool-call only: tool name
-	ToolInput  string `json:"tool_input"`
-	ToolOutput string `json:"tool_output"`
-	ToolIsErr  bool   `json:"tool_is_err"`
+	Summary    string `json:"summary"`     // finding summary / goal text
+	VulnClass  string `json:"vulnclass"`   // finding only
+	Severity   string `json:"severity"`    // finding only
+	Tool       string `json:"tool"`        // tool-call only: tool name
+	ToolInput  string `json:"tool_input"`  // tool-call only: input args (JSON text)
+	ToolOutput string `json:"tool_output"` // tool-call only: returned content
+	ToolIsErr  bool   `json:"tool_is_err"` // tool-call only: whether the tool returned an error
 }
 
 // NewFindingsSince returns findings with node id > lastID across all live tasks,

@@ -2,8 +2,8 @@ package agent
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -15,11 +15,11 @@ func testDB(t *testing.T) *db.DB {
 	t.Helper()
 	dsn, _, err := db.DSN()
 	if err != nil {
-		t.Skipf("no database config (%v)", err)
+		db.SkipPGUnavailable(t, err)
 	}
 	d, err := db.Open(dsn)
 	if err != nil {
-		t.Skipf("postgres unavailable (%v)", err)
+		db.SkipPGUnavailable(t, err)
 	}
 	return d
 }
@@ -41,6 +41,10 @@ func callInsertAssets(t *testing.T, ts *ToolSet, payload any) map[string]any {
 	return out
 }
 
+// =====================================================================
+// TestInsertAssetsSubdomainSideEffects
+// subdomain insert → auto-creates root_domain + IP assets, IP binds the domain
+// =====================================================================
 func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -106,6 +110,10 @@ func TestInsertAssetsSubdomainSideEffects(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsMultiIPSubdomain
+// subdomain with multiple IPs: all IPs go into record_value[], each gets its own IP asset
+// =====================================================================
 func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -150,6 +158,10 @@ func TestInsertAssetsMultiIPSubdomain(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsHTTPServiceTechnologies
+// HTTP service insert: technologies are stored and readable back; when an IP is present, the domain and port are written to the IP asset
+// =====================================================================
 func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -229,6 +241,10 @@ func TestInsertAssetsHTTPServiceTechnologies(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsOtherService
+// non-HTTP service: c_segment is auto-generated, and the IP asset gets open_ports and bound_domains
+// =====================================================================
 func TestInsertAssetsOtherService(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -286,6 +302,10 @@ func TestInsertAssetsOtherService(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsMixedBatch
+// mixed batch insert: multiple types in one call
+// =====================================================================
 func TestInsertAssetsMixedBatch(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -340,6 +360,10 @@ func TestInsertAssetsMixedBatch(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsDedup
+// idempotent write: inserting the same asset twice returns the same ID
+// =====================================================================
 func TestInsertAssetsDedup(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -373,6 +397,12 @@ func TestInsertAssetsDedup(t *testing.T) {
 	}
 }
 
+// =====================================================================
+// TestInsertAssetsRejectsHostnameIPPerItem
+// A batch with one entry whose ip holds a hostname → only that entry fails, the
+// others are stored as usual, and the error carries the index plus the fix, so
+// the agent can repair it itself next round.
+// =====================================================================
 func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	d := testDB(t)
 	defer d.Close()
@@ -421,22 +451,48 @@ func TestInsertAssetsRejectsHostnameIPPerItem(t *testing.T) {
 	}
 }
 
-func TestInsertAssetsRejectsUnavailableRules(t *testing.T) {
-	conn, err := sql.Open("pgx", "postgres://unused/unused")
+func TestInsertAssetsRuleLoadFailure(t *testing.T) {
+	if out, refused := insertAssetsRuleLoadFailure(nil); refused || out.IsError {
+		t.Fatalf("nil error must not refuse: refused=%v IsError=%v %q", refused, out.IsError, out.Flatten())
+	}
+
+	out, refused := insertAssetsRuleLoadFailure(errors.New("sql: database is closed"))
+	text := out.Flatten()
+	if !refused || !out.IsError || !strings.Contains(text, "asset intercept rules are unavailable") {
+		t.Fatalf("want fail-closed refusal, refused=%v IsError=%v %q", refused, out.IsError, text)
+	}
+	for _, leak := range []string{"sql:", "database is closed"} {
+		if strings.Contains(text, leak) {
+			t.Fatalf("tool result leaked the load error: %q", text)
+		}
+	}
+}
+
+func TestInsertAssetsRefusesWhenInterceptRulesUnavailable(t *testing.T) {
+	d := testDB(t)
+	ts := NewToolSet(nil, "")
+	ts.SetAssetStore(d.Assets(), d.Companies())
+	d.Close()
+
+	raw, err := json.Marshal(map[string]any{
+		"assets": []any{
+			map[string]any{"type": "ip", "ip": "203.0.113.50"},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store := &db.DB{DB: conn}
-	tools := NewToolSet(nil, "")
-	tools.SetAssetStore(store.Assets(), store.Companies())
-	result, err := tools.insertAssets().Call(context.Background(), json.RawMessage(`{"assets":[{"type":"ip","ip":"203.0.113.1"}]}`), nil)
+	res, err := ts.insertAssets().Call(context.Background(), raw, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Call error: %v", err)
 	}
-	if !result.IsError || !strings.Contains(result.Flatten(), "cannot load asset intercept rules") {
-		t.Fatalf("expected unavailable rules to block insertion: %+v", result)
+	text := res.Flatten()
+	if !res.IsError || !strings.Contains(text, "asset intercept rules are unavailable") {
+		t.Fatalf("want fail-closed refusal, IsError=%v %q", res.IsError, text)
+	}
+	for _, leak := range []string{"sql:", "database is closed", "pq:", "connection"} {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(leak)) {
+			t.Fatalf("tool result leaked the load error: %q", text)
+		}
 	}
 }

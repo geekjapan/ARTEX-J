@@ -8,11 +8,11 @@ import "testing"
 func TestActivityPageSessions(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
-		t.Skipf("postgres unavailable (%v) — skipping", err)
+		SkipPGUnavailable(t, err)
 	}
 	defer d.Close()
 
-	expID, err := d.CreateExploration("test", "Paginated history")
+	expID, err := d.CreateExploration("test", "paged history")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,11 +129,11 @@ func TestActivityPageSessions(t *testing.T) {
 func TestListByKindPage(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {
-		t.Skipf("postgres unavailable (%v) — skipping", err)
+		SkipPGUnavailable(t, err)
 	}
 	defer d.Close()
 
-	expID, err := d.CreateExploration("test", "Intent pagination")
+	expID, err := d.CreateExploration("test", "intent paging")
 	if err != nil {
 		t.Fatal(err)
 	}

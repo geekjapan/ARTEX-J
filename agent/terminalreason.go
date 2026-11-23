@@ -31,18 +31,21 @@ func (t *runTrace) done(id string) {
 }
 
 var reasonHint = map[harness.TerminalReason]string{
-	harness.ReasonCompleted:         "The model completed this round normally but left no text summary; use this round's tool records for facts and assets.",
-	harness.ReasonMaxTurns:          "Step limit reached (MaxTurns): the SDK settled and saved facts and assets. The intent is marked exhausted so the planner can continue in another direction, rather than treating it as a failure.",
-	harness.ReasonTimeout:           "Run wall-clock budget reached (MaxDuration): running tools are interrupted at the deadline and settlement saves identified facts and assets. The intent is marked exhausted.",
-	harness.ReasonModelError:        "Model or API call failed (network, authentication, rate limiting, provider 5xx, etc.). After retries are exhausted, the intent is marked blocked: transport failure prevented meaningful exploration. Inspect get_worker_trace before deciding to redispatch or change methods.",
-	harness.ReasonBlockingLimit:     "Context reached the hard limit and the request was blocked before sending. Narrow the intent or compress tool output.",
-	harness.ReasonPromptTooLong:     "Prompt is too long and context-compaction retries are exhausted; execution cannot continue.",
-	harness.ReasonImageError:        "The current model does not support this turn's multimodal content. Use a vision-capable model or avoid tool image output.",
-	harness.ReasonStopHookPrevented: "The Stop hook prevented completion and execution could not continue. Check whether the task Guard rules are too strict.",
-	harness.ReasonHookStopped:       "A tool or hook stopped execution, for example because of an out-of-scope target or prohibited command. Check the interception explanation in the last tool_result.",
-	harness.ReasonAbortedStreaming:  "Run canceled during model output streaming",
-	harness.ReasonAbortedTools:      "Run canceled during tool execution",
+	harness.ReasonCompleted:         "the model ended this turn normally but left no text summary; facts and assets are as recorded by this turn's tool calls",
+	harness.ReasonMaxTurns:          "reached the turn cap (MaxTurns): the SDK ran the wrap-up and wrote back facts and assets; the intent is marked exhausted so the planner can continue in a different direction, rather than being treated as failed",
+	harness.ReasonTimeout:           "reached this run's wall-clock budget (MaxDuration): at the deadline the in-flight tool is interrupted and the run settles in place, writing back the identified facts and assets; the intent is marked exhausted",
+	harness.ReasonModelError:        "the model or API call failed (network, auth, rate limiting, provider 5xx, etc.) and retries were exhausted, so the intent is marked blocked — a transport-layer failure means this intent was barely explored; check its execution (get_worker_trace) before deciding whether to redispatch or switch tactics",
+	harness.ReasonBlockingLimit:     "context length hit the hard cap and the request was intercepted before being sent; narrow the intent's granularity or compress tool output",
+	harness.ReasonPromptTooLong:     "the prompt was too long and context-compaction retries were exhausted; cannot continue",
+	harness.ReasonImageError:        "the current model does not support this turn's multimodal content; switch to a vision-capable model or avoid returning images from tools",
+	harness.ReasonStopHookPrevented: "a Stop hook prevented this turn from ending and the run could not continue afterwards; check whether the task's Guard rules are too strict",
+	harness.ReasonHookStopped:       "a tool or hook actively stopped execution, e.g. an out-of-scope target or a banned command; check the interception note on the last tool_result",
+	harness.ReasonAbortedStreaming:  "the run was cancelled while the model was streaming its output",
+	harness.ReasonAbortedTools:      "the run was cancelled during tool execution",
 }
+
+// refusalHint explains a turn the provider declined (see IsRefusalStop).
+const refusalHint = "the provider's safety system declined this request, so the model produced no output; the intent was not completed, and resending the same request unchanged is expected to be refused again. With LLM Recording on, the raw response carries the provider's stop details"
 
 // terminalText renders a terminal event with no final text into a compact summary
 // and a Markdown detail block.
@@ -54,39 +57,49 @@ func terminalText(ctx context.Context, term *harness.Terminal, tr *runTrace) (st
 	if reason == "" && ctx.Err() != nil {
 		aborted = true
 	}
+	// A provider refusal has no text and no tool calls, so the harness ends it as
+	// ReasonCompleted. Only the recorded stop reason tells the two apart.
+	stop := LastStopReason(ctx)
+	refused := reason == harness.ReasonCompleted && IsRefusalStop(stop)
 
 	var sum string
 	if aborted {
 		_, short, _, ok := AbortReason(ctx)
 		if !ok {
-			short = "Cancellation cause unavailable"
+			short = "cancellation reason unavailable"
 		}
-		stage := "during execution"
+		stage := "mid-execution"
 		switch reason {
 		case harness.ReasonAbortedStreaming:
-			stage = "during model output"
+			stage = "the model output stage"
 		case harness.ReasonAbortedTools:
-			stage = "during tool execution"
+			stage = "the tool execution stage"
 		}
-		sum = "(Run interrupted: " + short + "; stopped " + stage + progressSuffix(term, tr) + "; incomplete)"
+		sum = "(run interrupted: " + short + "; stopped during " + stage + progressSuffix(term, tr) + ", unfinished)"
 	} else if reason == harness.ReasonMaxTurns || reason == harness.ReasonTimeout {
-		sum = "(Run budget limit reached (" + string(reason) + "), settled and saved facts" + progressSuffix(term, tr) + "; no text summary for this run)"
+		sum = "(run budget cap reached (" + string(reason) + "); wrap-up wrote back facts" + progressSuffix(term, tr) + "; no text summary this run)"
+	} else if refused {
+		sum = "(no text summary; provider refusal (stop_reason " + stop + "): " + firstLine(refusalHint, 80) + ")"
 	} else {
 		hint := terminalReasonHint(reason)
-		sum = "(No text summary; terminal state " + terminalReasonLabel(reason) + ": " + firstLine(hint, 80) + ")"
+		sum = "(no text summary; terminal state " + terminalReasonLabel(reason) + ": " + firstLine(hint, 80) + ")"
 	}
 
 	var b strings.Builder
 	b.WriteString(sum)
 	b.WriteString("\n\n")
 	displayReason := terminalReasonLabel(reason)
-	fmt.Fprintf(&b, "- **Terminal state**: `%s` - %s\n", displayReason, terminalReasonHint(reason))
+	if refused {
+		fmt.Fprintf(&b, "- **Terminal state**: `%s`, but the last model call ended with stop_reason `%s` - %s\n", displayReason, stop, refusalHint)
+	} else {
+		fmt.Fprintf(&b, "- **Terminal state**: `%s` - %s\n", displayReason, terminalReasonHint(reason))
+	}
 	if aborted {
 		code, _, why, ok := AbortReason(ctx)
 		if ok {
 			fmt.Fprintf(&b, "- **Interruption cause** (`%s`): %s\n", code, why)
 		} else {
-			b.WriteString("- **Interruption cause**: unavailable; the caller may not have supplied a named cause with context.WithCancelCause\n")
+			b.WriteString("- **Interruption cause**: unavailable; the cancelling side may not have attached a named cause via context.WithCancelCause\n")
 		}
 	}
 	if term.Err != nil {
@@ -108,9 +121,9 @@ func terminalText(ctx context.Context, term *harness.Terminal, tr *runTrace) (st
 			u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens)
 	}
 	if tr.name == "" {
-		b.WriteString("- **Tool calls**: this run ended before issuing any tool call\n")
+		b.WriteString("- **Tool calls**: the run ended before any tool call was made\n")
 	} else if tr.pending {
-		fmt.Fprintf(&b, "- **Tool running at interruption**: `%s` (running for %s, **no result returned**)\n\n  ```json\n  %s\n  ```\n",
+		fmt.Fprintf(&b, "- **Tool in flight at interruption**: `%s` (ran for %s, **no result returned**)\n\n  ```json\n  %s\n  ```\n",
 			tr.name, roundDur(time.Since(tr.at)), firstLine(tr.input, 300))
 	} else {
 		fmt.Fprintf(&b, "- **Last tool before interruption**: `%s` (returned normally)\n", tr.name)
@@ -130,9 +143,9 @@ func terminalReasonHint(reason harness.TerminalReason) string {
 		return hint
 	}
 	if reason == "" {
-		return "Run context was canceled, but no Terminal event was emitted"
+		return "the run's context was cancelled, but no Terminal event was produced underneath"
 	}
-	return "Unknown terminal state; harness may have added a TerminalReason. Update reasonHint."
+	return "unknown terminal state; harness may have added a TerminalReason — please add it to reasonHint"
 }
 
 func progressSuffix(term *harness.Terminal, tr *runTrace) string {
@@ -146,7 +159,7 @@ func progressSuffix(term *harness.Terminal, tr *runTrace) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "; ran for " + strings.Join(parts, " / ")
+	return ", ran for " + strings.Join(parts, " / ")
 }
 
 func roundDur(d time.Duration) string {

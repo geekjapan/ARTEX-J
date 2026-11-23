@@ -41,6 +41,9 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
 }
 
 export const sideAPI = {
+  // History must be normalized before reaching callers: once items is not an array, the
+  // consumer's setState updater throws, and React re-throws updater exceptions at render
+  // time — past the caller's catch, so the whole page goes to the error boundary.
   history: async (parent: string, before = 0) => {
     const data = await request<Partial<SideHistory>>(`${parent}/side-questions?before=${before}`);
     return {

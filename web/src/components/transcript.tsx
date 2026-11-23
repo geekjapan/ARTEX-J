@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-
 import {
   CheckIcon,
   ChevronDown,
@@ -16,20 +15,25 @@ import {
   Wrench,
   XIcon,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-
-import { ApprovalDetail } from "@/components/approval-records";
+import { api } from "@/lib/api";
+import { intlLocale, t } from "@/i18n";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { getDateLocale } from "@/i18n/datetime";
-import { api } from "@/lib/api";
+import { ApprovalDetail } from "@/components/approval-records";
+import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import type { Activity, InterceptPending } from "@/lib/types";
 
 // ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
-const workerColors = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-pink-600", "bg-orange-600"];
+const workerColors = [
+  "bg-sky-600",
+  "bg-violet-600",
+  "bg-teal-600",
+  "bg-pink-600",
+  "bg-orange-600",
+];
 function workerColor(name: string): string {
   if (name === "planner") return "bg-amber-600"; // the intent generator, distinct
   if (name === "mainagent") return "bg-primary";
@@ -88,7 +92,7 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
   for (const s of steps) {
     if (s.kind === "usage") continue; // live token-usage marker — not a rendered step
     if (s.kind === "round") {
-      out.push({ type: "round", key: s.seq, label: s.summary || "" }); // planner round boundary (empty → localized fallback at render)
+      out.push({ type: "round", key: s.seq, label: s.summary || t("New round") }); // planner round boundary
       continue;
     }
     if (s.kind === "intercept_request") {
@@ -127,8 +131,7 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
   return out;
 }
 
-// maps a step kind to its translation sub-key under transcript.kind.* (label resolved at render)
-const kindKey = (k: string) => (k === "thinking" ? "thinking" : k === "result" ? "result" : "note");
+const kindLabel = (k: string) => (k === "thinking" ? t("Thinking") : k === "result" ? t("Summary") : t("Note"));
 
 function ActivityTime({ ts }: { ts: string }) {
   const date = new Date(ts);
@@ -136,11 +139,11 @@ function ActivityTime({ ts }: { ts: string }) {
   return (
     <time
       dateTime={date.toISOString()}
-      title={date.toLocaleString(getDateLocale())}
+      title={date.toLocaleString(intlLocale)}
       className="text-[10px] text-muted-foreground tabular-nums"
       suppressHydrationWarning
     >
-      {date.toLocaleString(getDateLocale(), {
+      {date.toLocaleString(intlLocale, {
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
@@ -172,17 +175,37 @@ function toolInputText(tool: string, raw: string): string {
       return JSON.parse('"' + m[1] + '"');
     } catch {
       // truncated mid-escape — unescape the common sequences best-effort.
-      return m[1].replace(/\\(["\\/nrt])/g, (_s, c) => (c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c));
+      return m[1].replace(/\\(["\\/nrt])/g, (_s, c) =>
+        c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c,
+      );
     }
   }
   return raw;
 }
 
-function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
-  const t = useTranslations("transcript");
-  const [detail, setDetail] = React.useState<{ pending_id: number; tool: string; input?: unknown } | null>(null);
-  const pendingId = detail?.pending_id ?? null;
-  const toolName = detail?.tool ?? step.tool ?? step.summary;
+// InterceptCard renders an inline intercept_request approval card. The pending_id and
+// tool come from the structured detail JSON; the summary text (format: "tool X requests
+// approval (#N)") is only a fallback so buttons are available before the detail loads
+// and a localized summary cannot break the card.
+function InterceptCard({
+  step,
+  getDetail,
+}: {
+  step: Activity;
+  getDetail: (seq: number) => Promise<string>;
+}) {
+  const [detail, setDetail] = React.useState<{ pending_id?: number; tool?: string; input?: unknown } | null>(null);
+  const [detailError, setDetailError] = React.useState("");
+  const [detailRetry, setDetailRetry] = React.useState(0);
+
+  const summaryPendingId = React.useMemo(() => {
+    const m = /\(#(\d+)\)/.exec(step.summary);
+    return m ? parseInt(m[1], 10) : null;
+  }, [step.summary]);
+  const summaryTool = React.useMemo(() => /tool\s+(\S+)\s+requests/.exec(step.summary)?.[1], [step.summary]);
+  const pendingId = detail?.pending_id ?? summaryPendingId;
+  const toolName = detail?.tool ?? summaryTool ?? step.tool ?? step.summary;
+
   const [decided, setDecided] = React.useState<"allowed" | "denied" | "timeout" | null>(null);
   const [deciding, setDeciding] = React.useState(false);
   const [expanded, setExpanded] = React.useState(false);
@@ -192,61 +215,45 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
 
   // Load persisted detail JSON + check the real current status from the backend
   // so that a page refresh shows the already-decided state instead of re-offering buttons.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: detailRetry explicitly reloads the detail after a failure.
   React.useEffect(() => {
-    void retry;
     let live = true;
-    setDetail(null);
-    setStatusError("");
+    setDetailError("");
     getDetail(step.seq)
       .then((raw) => {
-        if (!live) return;
+        if (!live || !raw) return;
         const parsed: unknown = JSON.parse(raw);
-        if (
-          !parsed ||
-          typeof parsed !== "object" ||
-          !("pending_id" in parsed) ||
-          !("tool" in parsed) ||
-          typeof parsed.pending_id !== "number" ||
-          !Number.isSafeInteger(parsed.pending_id) ||
-          parsed.pending_id <= 0 ||
-          typeof parsed.tool !== "string"
-        ) {
-          throw new Error(t("approval.loadError"));
-        }
+        if (!parsed || typeof parsed !== "object") throw new Error(t("Failed to load approval details"));
+        const d = parsed as Record<string, unknown>;
+        const id = d.pending_id;
         setDetail({
-          pending_id: parsed.pending_id,
-          tool: parsed.tool,
-          input: "input" in parsed ? parsed.input : undefined,
+          pending_id: typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined,
+          tool: typeof d.tool === "string" && d.tool ? d.tool : undefined,
+          input: d.input,
         });
       })
       .catch((error: unknown) => {
-        if (live) setStatusError(error instanceof Error ? error.message : t("approval.loadError"));
+        if (!live) return;
+        const message = error instanceof Error && !(error instanceof SyntaxError) ? error.message : "";
+        setDetailError(message || t("Failed to load approval details"));
       });
-    return () => {
-      live = false;
-    };
-  }, [step.seq, getDetail, retry, t]);
+    return () => { live = false; };
+  }, [step.seq, getDetail, detailRetry]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same approval after a failed request.
   React.useEffect(() => {
-    void retry;
-
     if (!pendingId) return;
     let live = true;
-    api
-      .interceptGetOne(pendingId)
+    api.interceptGetOne(pendingId)
       .then((p) => {
         if (!live) return;
         setPending(p);
         setStatusError("");
         if (p.status !== "pending") setDecided(p.status as "allowed" | "denied" | "timeout");
       })
-      .catch((error) => {
-        if (live) setStatusError((error as Error).message || t("approval.loadError"));
-      });
-    return () => {
-      live = false;
-    };
-  }, [pendingId, retry, t]);
+      .catch((error) => { if (live) setStatusError((error as Error).message || t("Failed to load approval details")); });
+    return () => { live = false; };
+  }, [pendingId, retry]);
 
   async function decide(decision: "allowed" | "denied") {
     if (step.inherited || !pendingId || deciding) return;
@@ -254,7 +261,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
     try {
       await api.interceptDecide(pendingId, decision);
       setDecided(decision);
-      toast.success(decision === "allowed" ? t("approval.allowedToast") : t("approval.deniedToast"));
+      toast.success(decision === "allowed" ? t("Execution allowed") : t("Execution denied"));
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -262,11 +269,11 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
     }
   }
 
-  const inputStr = detail?.input ? JSON.stringify(detail.input).slice(0, 200) : null;
-
-  const row = pending
-    ? { ...pending, status: decided || pending.status, conv_title: "", conv_agent_key: "", rule_name: "" }
+  const inputStr = detail?.input
+    ? JSON.stringify(detail.input).slice(0, 200)
     : null;
+
+  const row = pending ? { ...pending, status: decided || pending.status, conv_title: "", conv_agent_key: "", rule_name: "" } : null;
 
   return (
     <div className="my-2 rounded-lg border border-amber-400/50 bg-amber-50/40 dark:bg-amber-950/15 p-3 text-xs">
@@ -275,34 +282,32 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
           <ShieldAlertIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="text-amber-700 dark:text-amber-400">{t("approval.request")}</span>
+              <span className="text-amber-700 dark:text-amber-400">{t("Approval request")}</span>
               <code className="rounded bg-amber-100 dark:bg-amber-900/50 px-1 font-mono text-amber-800 dark:text-amber-300">
                 {toolName}
               </code>
-              {pendingId && <span className="text-muted-foreground">#{pendingId}</span>}
+              {pendingId && (
+                <span className="text-muted-foreground">#{pendingId}</span>
+              )}
             </div>
-            {inputStr && <p className="font-mono text-muted-foreground truncate">{inputStr}</p>}
+            {inputStr && (
+              <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
+            )}
           </div>
         </div>
 
         {step.inherited ? (
-          <Badge variant="outline">{t("approval.historyReadonly")}</Badge>
+          <Badge variant="outline">{t("History · Read-only")}</Badge>
         ) : decided ? (
-          <span
-            className={
-              "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium " +
-              (decided === "allowed"
-                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
-                : decided === "timeout"
-                  ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
-                  : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400")
-            }
-          >
-            {decided === "allowed"
-              ? t("approval.allowed")
+          <span className={
+            "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium " +
+            (decided === "allowed"
+              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
               : decided === "timeout"
-                ? t("approval.timeout")
-                : t("approval.denied")}
+                ? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400")
+          }>
+            {decided === "allowed" ? t("Allowed") : decided === "timeout" ? t("Timed out") : t("Denied")}
           </span>
         ) : (
           <div className="flex shrink-0 gap-1.5">
@@ -313,7 +318,7 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               onClick={() => decide("allowed")}
             >
               <CheckIcon className="h-3 w-3" />
-              {t("approval.allow")}
+              {t("Allow")}
             </Button>
             <Button
               size="sm"
@@ -323,25 +328,26 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               onClick={() => decide("denied")}
             >
               <XIcon className="h-3 w-3" />
-              {t("approval.deny")}
+              {t("Deny")}
             </Button>
           </div>
         )}
       </div>
-      {!pendingId && statusError ? (
-        <div className="flex items-center gap-2 p-3" role="alert">
-          <span>{statusError}</span>
-          <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
-            {t("approval.retry")}
+      {!pendingId && detailError ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
+          <span>{detailError}</span>
+          <Button variant="outline" size="sm" onClick={() => setDetailRetry((value) => value + 1)}>
+            {t("Retry details")}
           </Button>
         </div>
       ) : null}
       {pendingId ? (
         <Collapsible open={expanded} onOpenChange={setExpanded} className="mt-2 min-w-0">
           <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" aria-label={expanded ? t("approval.collapse") : t("approval.expand")}>
+            <Button variant="ghost" size="sm" aria-label={expanded ? t("Collapse approval details") : t("Expand approval details")}
+            >
               {expanded ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
-              {expanded ? t("approval.collapse") : t("approval.expand")}
+              {expanded ? t("Collapse approval details") : t("Expand approval details")}
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -359,12 +365,10 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
               <div className="flex flex-wrap items-center gap-2 p-3" role="alert">
                 <span>{statusError}</span>
                 <Button variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
-                  {t("approval.retry")}
+                  {t("Retry details")}
                 </Button>
               </div>
-            ) : (
-              <p className="p-3 text-muted-foreground">{t("approval.loading")}</p>
-            )}
+            ) : <p className="p-3 text-muted-foreground">{t("Loading approval details…")}</p>}
           </CollapsibleContent>
         </Collapsible>
       ) : null}
@@ -386,16 +390,16 @@ function ToolBlock({
   showWorker?: boolean;
   focused?: boolean;
 }) {
-  const t = useTranslations("transcript");
   const [open, setOpen] = React.useState(focused);
   const targetRef = React.useRef<HTMLElement>(null);
-  const [detail, setDetail] = React.useState<string | null>(null);
+  const [detail, setDetail] = React.useState<{ text: string; bashExit127: boolean } | null>(null);
   // what we last loaded, keyed by the underlying step seqs. When the tool result
   // arrives after we expanded mid-run (command only), this key changes and the
   // effect below re-fetches — so the output shows up instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
   const { use, result } = group;
-  const toolName = use?.tool || result?.tool || t("tool.name");
+  const rawToolName = use?.tool || result?.tool || "";
+  const toolName = rawToolName || "Tool";
   const ToolIcon = toolName === "Bash" ? Terminal : Wrench;
   const running = !result;
   const ok = !!result && !result.is_error;
@@ -407,34 +411,42 @@ function ToolBlock({
   const rawCmd =
     use && use.summary.startsWith(toolName) ? use.summary.slice(toolName.length).trimStart() : (use?.summary ?? "");
   const cmd = toolInputText(toolName, rawCmd);
-  // status only — the full result lives behind the expand (output section), not previewed inline
-  const statusText = running ? t("tool.running") : ok ? "✓" : t("tool.failed");
+  // status only — the full result lives behind the expand ([Output]), not previewed inline
+  const statusText = running ? t("Running…") : ok ? "✓" : t("✕ Failed");
 
   // key over the seqs we'd load; changes when the result (or command) arrives.
   const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
   React.useEffect(() => {
     if (!open || loadedKey.current === detailKey) return;
     let live = true;
-    const segs: { label: string; seq: number; cmd?: boolean }[] = [];
-    if (use) segs.push({ label: t("tool.command"), seq: use.seq, cmd: true });
-    if (result) segs.push({ label: t("tool.output") + (result.is_error ? " ✕" : " ✓"), seq: result.seq });
+    const segs: { label: string; seq: number; command: boolean }[] = [];
+    if (use) segs.push({ label: t("Command"), seq: use.seq, command: true });
+    if (result) segs.push({ label: t("Output") + (result.is_error ? " ✕" : " ✓"), seq: result.seq, command: false });
     void Promise.all(
       segs.map((x) =>
         getDetail(x.seq)
-          .then((d) => d || t("tool.empty"))
-          .catch(() => t("tool.loadFailed")),
+          .then((d) => d || t("(empty)"))
+          .catch(() => t("(failed to load)")),
       ),
     ).then((parts) => {
       if (!live) return;
-      setDetail(
-        segs.map((x, i) => `【${x.label}】\n${x.cmd ? toolInputText(toolName, parts[i]) : parts[i]}`).join("\n\n"),
-      );
+      const resultText = result ? parts[parts.length - 1] : undefined;
+      setDetail({
+        text: segs
+          .map((x, i) => `[${x.label}]\n${x.command ? toolInputText(toolName, parts[i]) : parts[i]}`)
+          .join("\n\n"),
+        bashExit127:
+          toolName === "Bash" &&
+          result?.is_error === true &&
+          resultText !== undefined &&
+          reportsBashExit127(resultText),
+      });
       loadedKey.current = detailKey;
     });
     return () => {
       live = false;
     };
-  }, [open, detailKey, use, result, getDetail, toolName, t]);
+  }, [open, detailKey, use, result, getDetail, toolName]);
 
   const scrolledRef = React.useRef(false);
   React.useEffect(() => {
@@ -480,7 +492,7 @@ function ToolBlock({
   return (
     <section
       ref={targetRef}
-      aria-label={focused ? t("tool.pinned", { seq: use?.seq ?? "" }) : undefined}
+      aria-label={focused ? t("Focused tool call #{seq}", { seq: use?.seq ?? "" }) : undefined}
       className={focused ? "rounded-lg border-2 border-primary bg-primary/5 p-3 text-xs" : "text-xs"}
     >
       <button type="button" onClick={toggle} className="flex w-full items-start gap-2 py-1 text-left hover:bg-muted/40">
@@ -489,13 +501,18 @@ function ToolBlock({
         </span>
         <ToolIcon className={"mt-0.5 size-3.5 shrink-0 " + (running ? "text-sky-600 dark:text-sky-400" : statusTone)} />
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
-        <span className="shrink-0 font-medium text-sky-600 dark:text-sky-400">{toolName}</span>
+        <span className="shrink-0 font-medium text-sky-600 dark:text-sky-400">{rawToolName || t("Tool")}</span>
         {cmd && <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{cmd}</span>}
         <span className={"ml-auto shrink-0 font-medium " + statusTone}>{statusText}</span>
       </button>
+      {open && detail?.bashExit127 && (
+        <p className="ml-7 mb-1 text-muted-foreground" role="status">
+          {t("Bash reported exit code 127. Check whether the command or its interpreter is available in this runtime.")}
+        </p>
+      )}
       {open && (
         <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
-          {detail ?? t("loading")}
+          {detail?.text ?? t("Loading…")}
         </pre>
       )}
     </section>
@@ -513,7 +530,6 @@ function MessageBlock({
   getDetail: (seq: number) => Promise<string>;
   showWorker?: boolean;
 }) {
-  const t = useTranslations("transcript");
   const [open, setOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<string | null>(null);
   // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
@@ -538,13 +554,13 @@ function MessageBlock({
       ),
     ).then((parts) => {
       if (!live) return;
-      setDetail(group.steps.map((s, i) => `【${t(`kind.${kindKey(s.kind)}`)}】\n${parts[i]}`).join("\n\n"));
+      setDetail(group.steps.map((s, i) => `[${kindLabel(s.kind)}]\n${parts[i]}`).join("\n\n"));
       loadedKey.current = detailKey;
     });
     return () => {
       live = false;
     };
-  }, [open, detailKey, group.steps, getDetail, t]);
+  }, [open, detailKey, group.steps, getDetail]);
 
   function toggle() {
     setOpen((o) => !o);
@@ -560,12 +576,12 @@ function MessageBlock({
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
         <span className={"min-w-0 flex-1 truncate " + tone}>
           {body}
-          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· {t("withThinking")}</span>}
+          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· {t("includes thinking")}</span>}
         </span>
       </button>
       {open && (
         <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
-          {detail ?? t("loading")}
+          {detail ?? t("Loading…")}
         </pre>
       )}
     </div>
@@ -588,13 +604,15 @@ type MsgAttachment = { name: string; path: string; size: number };
 
 // parseUserBody splits a user turn's body into text + attachments. The backend stores
 // Detail as JSON {text, attachments} when files were uploaded, else plain text — so we
-// parse defensively and fall back to treating the whole body as text.
-function parseUserBody(body: string): { text: string; attachments: MsgAttachment[] } {
+// parse defensively and fall back to treating the whole body as text. An ask_operator
+// request that names hosts outside the task goal also carries target_derived_hosts (F12).
+function parseUserBody(body: string): { text: string; attachments: MsgAttachment[]; targetDerivedHosts?: string[] } {
   if (body.startsWith("{")) {
     try {
       const p = JSON.parse(body);
       if (p && Array.isArray(p.attachments)) {
-        return { text: typeof p.text === "string" ? p.text : "", attachments: p.attachments };
+        const hosts = Array.isArray(p.target_derived_hosts) ? (p.target_derived_hosts as string[]) : undefined;
+        return { text: typeof p.text === "string" ? p.text : "", attachments: p.attachments, targetDerivedHosts: hosts };
       }
     } catch {
       /* plain text that merely starts with "{" */
@@ -603,15 +621,7 @@ function parseUserBody(body: string): { text: string; attachments: MsgAttachment
   return { text: body, attachments: [] };
 }
 
-function UserRow({
-  step,
-  intent,
-  getDetail,
-}: {
-  step: Activity;
-  intent?: boolean;
-  getDetail: (seq: number) => Promise<string>;
-}) {
+function UserRow({ step, intent, getDetail }: { step: Activity; intent?: boolean; getDetail: (seq: number) => Promise<string> }) {
   const Icon = intent ? CrosshairIcon : UserIcon;
   const [ref, inView] = useInView();
   // Optimistic echoes carry their detail inline; persisted rows lazy-load it on scroll.
@@ -632,10 +642,18 @@ function UserRow({
       live = false;
     };
   }, [inView, step.seq, getDetail, step.summary, inline]);
-  const { text, attachments } = parseUserBody(full ?? step.summary);
+  const { text, attachments, targetDerivedHosts } = parseUserBody(full ?? step.summary);
   return (
     <div ref={ref} className="mt-3 mb-2 flex min-w-0 justify-end gap-2">
       <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
+        {targetDerivedHosts && targetDerivedHosts.length > 0 && (
+          <span
+            className="rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-amber-700 text-xs [overflow-wrap:anywhere] dark:text-amber-400"
+            title={t("This request names hosts that are not in the task goal; they may come from target content.")}
+          >
+            {t("Contains target-derived text: {hosts}", { hosts: targetDerivedHosts.join(", ") })}
+          </span>
+        )}
         {attachments.length > 0 && (
           <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
             {attachments.map((a) => (
@@ -721,7 +739,6 @@ function ExecView({
   fetchDetail?: (seq: number) => Promise<string>;
   focusedSeq?: number;
 }) {
-  const t = useTranslations("transcript");
   const showWorker = new Set(activity.map((a) => a.worker)).size > 1;
   // default detail fetcher: the task-scoped activity endpoint. The chat page passes
   // its own (conversation-scoped) fetcher instead.
@@ -735,7 +752,7 @@ function ExecView({
         g.type === "round" ? (
           <div key={"r" + g.key} className="my-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground">
             <span className="h-px flex-1 bg-border" />
-            {g.label || t("newRound")}
+            {g.label}
             <span className="h-px flex-1 bg-border" />
           </div>
         ) : g.type === "user" ? (
@@ -778,14 +795,10 @@ export function Transcript({
   fetchDetail?: (seq: number) => Promise<string>;
   focusedSeq?: number;
 }) {
-  const t = useTranslations("transcript");
   const transcriptRef = React.useRef<HTMLDivElement>(null);
   const [focusPadding, setFocusPadding] = React.useState(0);
   React.useLayoutEffect(() => {
-    if (focusedSeq == null) {
-      setFocusPadding(0);
-      return;
-    }
+    if (focusedSeq == null) { setFocusPadding(0); return; }
     const viewport = transcriptRef.current?.closest('[data-slot="scroll-area-viewport"]');
     if (!viewport) return;
     const measure = () => setFocusPadding(viewport.clientHeight / 2);
@@ -795,11 +808,7 @@ export function Transcript({
     return () => observer.disconnect();
   }, [focusedSeq]);
   return (
-    <div
-      ref={transcriptRef}
-      className="flex flex-col gap-1"
-      style={focusPadding ? { paddingBlock: focusPadding } : undefined}
-    >
+    <div ref={transcriptRef} className="flex flex-col gap-1" style={focusPadding ? { paddingBlock: focusPadding } : undefined}>
       <ExecView activity={activity} taskId={taskId} chat={chat} fetchDetail={fetchDetail} focusedSeq={focusedSeq} />
       {live && (
         <div className="flex items-center gap-2 pl-2 pt-1 text-xs text-muted-foreground">
@@ -808,7 +817,7 @@ export function Transcript({
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
           </span>
-          {t("streaming")}
+          {t("Live streaming…")}
         </div>
       )}
     </div>

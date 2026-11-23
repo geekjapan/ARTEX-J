@@ -12,9 +12,13 @@ type FindingRecorder interface {
 	Record(context.Context, db.RecordFindingInput, []db.TrafficRef) (*db.RecordedFinding, error)
 }
 
-// Tool-use guidance is appended without replacing the user's editable prompt.
-// It does not require capture or claim that unavailable traffic tools exist.
-const findingTrafficGuidance = "\n\n**Finding traffic evidence (optional)**: When calling report_finding, use traffic_refs to bind real IDs in reproduction order only for HTTP requests/responses you have inspected and confirmed support the finding. Domain and time only filter candidates; they do not establish a relationship. For non-HTTP findings such as TCP, missing capture, or no exact match, omit traffic_refs or pass []; retain command output, logs, and other verifiable evidence in evidence, preferably explaining why no traffic was bound. Do not guess IDs or probe again just to collect traffic."
+// TrafficCaptureChecker is implemented by a FindingRecorder that owns the live
+// traffic capture (the host's evidence store). Plan() hands it to prove_goal so
+// a finding's bound traffic_ref must still exist in that capture. Without it,
+// finding proofs are refused (#124, P4.3).
+type TrafficCaptureChecker interface {
+	TrafficExists(ctx context.Context, trafficID string) (bool, error)
+}
 
 func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = r }
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }

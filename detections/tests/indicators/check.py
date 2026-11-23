@@ -10,10 +10,11 @@
 # ATT&CK test proves the layer matches the rules' tags; the Suricata test proves
 # the network rule *fires*. None of them look back at the source the indicator
 # claims to come from. So the realistic rot they miss is an upstream re-sync that
-# bumps the prober User-Agent to "artex-enrich/2.0" or rewrites the guard marker:
-# every rule still compiles, the layer still matches, the pcap test still fires on
-# the synthesized capture — and the deployed rule silently stops matching real
-# ARTEX traffic. This test turns detections/README's claim ("every indicator is
+# rewrites the guard marker (as one did, from "[ARTEX platform control - not
+# target defense]" to the current comma form) or drops an emitter outright (as the
+# fixed "artex-enrich/1.0" and "artex-selfupdate" User-Agents were): every rule
+# still compiles, the layer still matches — and the deployed rule silently stops
+# matching real ARTEX output. This test turns detections/README's claim ("every indicator is
 # grounded in a string verified in this repository's source, not inferred") and
 # CONTRIBUTING's first contribution contract into a guard a reviewer can re-run.
 #
@@ -23,8 +24,8 @@
 #     rule -> the rule is now stale);
 #   - rule drift: the value is still pinned in the rule(s) built on it (fails if a
 #     rule edit moved the indicator away from the source).
-# The enrichment UA also carries a Suricata prefix check, because that rule
-# matches the User-Agent by `startswith` and so pins a prefix of the full value.
+# An indicator may also carry a Suricata prefix check ("prefix_rules") for a rule
+# that matches by `startswith` and so pins a prefix of the full value.
 #
 # The destructive-command tokens are handled separately and honestly: they are
 # generic hunting leads, not unique ARTEX fingerprints, so the test only asserts
@@ -62,25 +63,13 @@ ROOT = os.environ.get("ARTEX_REPO_ROOT", "/repo")
 # --- exact ARTEX fingerprints ------------------------------------------------
 # Each value is an operational string ARTEX emits; a rule is built on it. If an
 # upstream re-sync changes the source string, the rule must change with it.
+# The enrichment prober UA "artex-enrich/1.0" and the self-update UA
+# "artex-selfupdate" are no longer emitted by current source (legacy, older builds
+# only), so they are not pinned here.
 INDICATORS = [
     {
-        "label": "enrichment prober User-Agent",
-        "value": "artex-enrich/1.0",
-        "sources": ["enrich/enrich.go"],
-        "rules": ["detections/sigma/artex_enrich_user_agent.yml"],
-        # Suricata matches the UA by `startswith`, so it pins a prefix of the
-        # full value rather than the whole string. (file, prefix)
-        "prefix_rules": [("detections/suricata/artex.rules", "artex-enrich/")],
-    },
-    {
-        "label": "self-update egress User-Agent",
-        "value": "artex-selfupdate",
-        "sources": ["selfupdate/github.go", "selfupdate/stage.go"],
-        "rules": ["detections/sigma/artex_selfupdate_egress.yml"],
-    },
-    {
         "label": "platform-guard audit framing marker",
-        "value": "[ARTEX platform control - not target defense]",
+        "value": "[ARTEX platform control, not target defense]",
         "sources": ["guard/guard.go"],
         "rules": ["detections/sigma/artex_guard_audit_framing.yml"],
     },
@@ -303,7 +292,7 @@ print("== 5/5  CI and the pre-commit hook both fire this test on any pinned sour
 # detections/ tree at all).
 WORKFLOW_REL = ".github/workflows/detections.yml"
 PRECOMMIT_REL = ".pre-commit-config.yaml"
-DETECTIONS_SAMPLE = "detections/sigma/artex_enrich_user_agent.yml"
+DETECTIONS_SAMPLE = "detections/sigma/artex_guard_audit_framing.yml"
 needed_sources = set()
 for ind in INDICATORS:
     needed_sources.update(ind["sources"])

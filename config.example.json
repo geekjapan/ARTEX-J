@@ -1,7 +1,7 @@
 {
-  "_comment": "Copy to config.json, or set ARTEX_CONFIG to another path. Configure LLM settings through environment variables or the application.",
+  "_comment": "Copy as config.json (or point elsewhere with the ARTEX_CONFIG environment variable). This file only carries database and skill_dir; LLM and other settings come from environment variables or in-app settings, not this file.",
 
-  "_comment_database": "PostgreSQL connection. ARTEX_PG_DSN overrides this database object. Use either individual fields below or a complete database.dsn connection string.",
+  "_comment_database": "PostgreSQL connection. Precedence: environment variable ARTEX_PG_DSN > database in this file. Two ways, pick one: (A) fill in the component fields below; (B) fill only database.dsn with a full connection string.",
   "database": {
     "host": "127.0.0.1",
     "port": 5433,
@@ -11,14 +11,14 @@
     "sslmode": "disable"
   },
 
-  "_comment_database_dsn": "Alternative DSN form: replace the database object above with this example. A nonempty dsn overrides individual connection fields.",
+  "_comment_database_dsn": "Form (B): delete the database above and use a full DSN instead. When dsn is non-empty the component fields are ignored.",
   "_example_database_dsn": {
     "database": {
       "dsn": "postgres://user:pass@db.example.com:5432/artex?sslmode=require"
     }
   },
 
-  "_comment_skill_dir": "Skill root directory, with one SKILL.md per child directory. Precedence: ARTEX_SKILL_DIR, this field, then skills/ beside the executable. Empty or omitted uses the default. Relative paths resolve from the working directory.",
+  "_comment_skill_dir": "Skill root directory (one skill per subdirectory, each with a SKILL.md). Precedence: environment variable ARTEX_SKILL_DIR > this field > default (skills/ next to the executable). Leave empty or delete this field to use the default. Relative paths resolve against the current working directory.",
   "skill_dir": "/opt/artex/skills",
 
   "_comment_language": "Default user-facing output language, en or ja, for generated reports, summaries, chat replies, and backend messages. Precedence: ARTEX_LANG, this field, then en. The runtime display setting overrides this default. Empty or omitted uses en.",

@@ -16,7 +16,8 @@ row records where it comes from and which rule (if any) is built on it.
 - **`type`** — the kind of indicator: `http.user-agent`, `string` (a literal to hunt for in logs/files),
   `port`, `ip-dst|port`, or `other` (a host artifact that fits none of the above, e.g. a database schema
   object name). These map onto the equivalent MISP/STIX attribute types.
-- **`value`** — the exact indicator. Preserved verbatim, including the guard marker.
+- **`value`** — the exact indicator. Preserved verbatim, including the guard marker (CSV-quoted, since it
+  contains a comma).
 - **`perspective`** — `target` (observable in traffic *toward* a system ARTEX probes) or `forensic`
   (observable *on* a host where ARTEX ran or was relayed through). The defense guide keeps these apart on
   purpose; mixing them produces false conclusions.
@@ -52,10 +53,13 @@ repository does not hand-roll a second, lossy format.
 
 ## How to read this honestly
 
-- **These are changeable fingerprints, not proof of safety.** An operator can set a different User-Agent
-  or change a default port, so the *absence* of any value here does **not** mean ARTEX is absent. The
+- **These are changeable fingerprints, not proof of safety.** An operator can rebuild with a different
+  marker or change a default port, so the *absence* of any value here does **not** mean ARTEX is absent. The
   durable signal is behaviour — see the correlation rules and sections 1, 2, and 4.1–4.2 of the defense
   guide.
+- **Retired User-Agents are not listed.** The enrichment prober's `artex-enrich/1.0` and the self-update
+  `artex-selfupdate` User-Agents are no longer emitted by current source (legacy, older builds only), so
+  they cannot be grounded and were removed from the list along with their rules.
 - **Generic hunting leads are deliberately excluded.** Destructive shell/DB commands (`rm -rf`, `DROP
   DATABASE`, …) are *not* ARTEX fingerprints — legitimate administrators run them too. They are a hunting
   lead, not an import-ready indicator, so they live in

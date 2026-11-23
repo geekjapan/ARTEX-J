@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-
 import {
   DownloadIcon,
   FileIcon,
@@ -13,20 +12,38 @@ import {
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { getDateLocale } from "@/i18n/datetime";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import type { WorkspaceEntry, WorkspaceFile } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { intlLocale, t } from "@/i18n";
 
 function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -35,7 +52,7 @@ function fmtSize(n: number): string {
   return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 function fmtTime(ms: number): string {
-  return new Date(ms).toLocaleString(getDateLocale(), {
+  return new Date(ms).toLocaleString(intlLocale, {
     year: "2-digit",
     month: "2-digit",
     day: "2-digit",
@@ -52,7 +69,6 @@ type EditState = {
 };
 
 export default function WorkspacePage() {
-  const t = useTranslations("workspace");
   const [path, setPath] = React.useState("");
   const [entries, setEntries] = React.useState<WorkspaceEntry[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -70,10 +86,10 @@ export default function WorkspacePage() {
           setEntries(r.entries);
           setPath(r.path);
         })
-        .catch((e) => toast.error(t("readDirFailed", { msg: (e as Error).message })))
+        .catch((e) => toast.error(t("Failed to read directory: {error}", { error: (e as Error).message })))
         .finally(() => setLoading(false));
     },
-    [t],
+    [],
   );
 
   React.useEffect(() => {
@@ -82,20 +98,20 @@ export default function WorkspacePage() {
 
   const crumbs = React.useMemo(() => {
     const parts = path ? path.split("/") : [];
-    const acc: { name: string; path: string }[] = [{ name: t("crumbRoot"), path: "" }];
+    const acc: { name: string; path: string }[] = [{ name: t("Workspace"), path: "" }];
     let cur = "";
     for (const part of parts) {
       cur = cur ? `${cur}/${part}` : part;
       acc.push({ name: part, path: cur });
     }
     return acc;
-  }, [path, t]);
+  }, [path]);
 
   const openFile = (e: WorkspaceEntry) => {
     api
       .workspaceRead(e.path)
       .then((f) => setEdit({ file: f, content: f.content ?? "", dirty: false, saving: false }))
-      .catch((err) => toast.error(t("openFileFailed", { msg: (err as Error).message })));
+      .catch((err) => toast.error(t("Failed to open file: {error}", { error: (err as Error).message })));
   };
 
   const saveFile = () => {
@@ -104,25 +120,28 @@ export default function WorkspacePage() {
     api
       .workspaceWrite(edit.file.path, edit.content)
       .then(() => {
-        toast.success(t("saved"));
+        toast.success(t("Saved"));
         setEdit((cur) => (cur ? { ...cur, dirty: false, saving: false } : cur));
         load(path);
       })
       .catch((err) => {
-        toast.error(t("saveFailed", { msg: (err as Error).message }));
+        toast.error(t("Save failed: {error}", { error: (err as Error).message }));
         setEdit((cur) => (cur ? { ...cur, saving: false } : cur));
       });
   };
 
   const del = (e: WorkspaceEntry) => {
-    if (!window.confirm(t("confirmDelete", { kind: e.dir ? "dir" : "file", name: e.name }))) return;
+    const question = e.dir
+      ? t('Confirm deleting directory "{name}"? (including everything inside)', { name: e.name })
+      : t('Confirm deleting file "{name}"?', { name: e.name });
+    if (!window.confirm(question)) return;
     api
       .workspaceDelete(e.path)
       .then(() => {
-        toast.success(t("deleted"));
+        toast.success(t("Deleted"));
         load(path);
       })
-      .catch((err) => toast.error(t("deleteFailed", { msg: (err as Error).message })));
+      .catch((err) => toast.error(t("Delete failed: {error}", { error: (err as Error).message })));
   };
 
   const doUpload = (files: FileList | null) => {
@@ -130,10 +149,10 @@ export default function WorkspacePage() {
     api
       .workspaceUpload(path, Array.from(files))
       .then((r) => {
-        toast.success(t("uploaded", { n: r.uploaded }));
+        toast.success(t("Uploaded {count} files", { count: r.uploaded }));
         load(path);
       })
-      .catch((err) => toast.error(t("uploadFailed", { msg: (err as Error).message })))
+      .catch((err) => toast.error(t("Upload failed: {error}", { error: (err as Error).message })))
       .finally(() => {
         if (uploadRef.current) uploadRef.current.value = "";
       });
@@ -146,17 +165,17 @@ export default function WorkspacePage() {
     api
       .workspaceMkdir(target)
       .then(() => {
-        toast.success(t("folderCreated"));
+        toast.success(t("Directory created"));
         setMkdirOpen(false);
         setMkdirName("");
         load(path);
       })
-      .catch((err) => toast.error(t("createFailed", { msg: (err as Error).message })));
+      .catch((err) => toast.error(t("Create failed: {error}", { error: (err as Error).message })));
   };
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Header with path breadcrumbs and actions. */}
+      {/* Header: breadcrumb + actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1 text-sm">
           <HardDriveIcon className="text-muted-foreground mr-1 size-4 shrink-0" />
@@ -178,15 +197,21 @@ export default function WorkspacePage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setMkdirOpen(true)}>
-            <FolderPlusIcon /> {t("newFolder")}
+            <FolderPlusIcon /> {t("New folder")}
           </Button>
           <Button variant="outline" size="sm" onClick={() => uploadRef.current?.click()}>
-            <UploadIcon /> {t("upload")}
+            <UploadIcon /> {t("Upload")}
           </Button>
-          <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title={t("refresh")}>
+          <Button variant="ghost" size="icon" className="size-8" onClick={() => load(path)} title={t("Refresh")}>
             <RefreshCwIcon className={cn("size-4", loading && "animate-spin")} />
           </Button>
-          <input ref={uploadRef} type="file" multiple className="hidden" onChange={(e) => doUpload(e.target.files)} />
+          <input
+            ref={uploadRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => doUpload(e.target.files)}
+          />
         </div>
       </div>
 
@@ -195,17 +220,17 @@ export default function WorkspacePage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("colName")}</TableHead>
-                <TableHead className="w-28 text-right">{t("colSize")}</TableHead>
-                <TableHead className="w-40">{t("colMtime")}</TableHead>
-                <TableHead className="w-24 text-right">{t("colActions")}</TableHead>
+                <TableHead>{t("Name")}</TableHead>
+                <TableHead className="w-28 text-right">{t("Size")}</TableHead>
+                <TableHead className="w-40">{t("Modified")}</TableHead>
+                <TableHead className="w-24 text-right">{t("Actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {entries.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="text-muted-foreground py-10 text-center text-sm">
-                    {loading ? t("loading") : t("empty")}
+                    {loading ? t("Loading…") : t("Empty directory")}
                   </TableCell>
                 </TableRow>
               )}
@@ -236,11 +261,13 @@ export default function WorkspacePage() {
                           variant="ghost"
                           size="icon"
                           className="size-7"
-                          title={t("download")}
+                          title={t("Download")}
                           onClick={() =>
                             api
                               .workspaceDownload(e.path)
-                              .catch((err) => toast.error(t("downloadFailed", { msg: (err as Error).message })))
+                              .catch((err) =>
+                                toast.error(t("Download failed: {error}", { error: (err as Error).message })),
+                              )
                           }
                         >
                           <DownloadIcon className="size-3.5" />
@@ -250,7 +277,7 @@ export default function WorkspacePage() {
                         variant="ghost"
                         size="icon"
                         className="text-destructive size-7"
-                        title={t("delete")}
+                        title={t("Delete")}
                         onClick={() => del(e)}
                       >
                         <Trash2Icon className="size-3.5" />
@@ -264,7 +291,7 @@ export default function WorkspacePage() {
         </CardContent>
       </Card>
 
-      {/* View or edit files. */}
+      {/* File view / edit */}
       <Sheet open={edit !== null} onOpenChange={(o) => !o && setEdit(null)}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
           {edit && (
@@ -281,9 +308,13 @@ export default function WorkspacePage() {
 
               {edit.file.binary || edit.file.too_large ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-                  <p className="text-muted-foreground text-sm">{edit.file.too_large ? t("tooLarge") : t("binary")}</p>
+                  <p className="text-muted-foreground text-sm">
+                    {edit.file.too_large
+                      ? t("File too large for online preview/editing.")
+                      : t("Binary file; online preview/editing is not supported.")}
+                  </p>
                   <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                    <DownloadIcon /> {t("downloadFile")}
+                    <DownloadIcon /> {t("Download file")}
                   </Button>
                 </div>
               ) : (
@@ -297,13 +328,18 @@ export default function WorkspacePage() {
                     />
                   </div>
                   <SheetFooter className="flex-row items-center justify-between border-t p-3">
-                    <span className="text-muted-foreground text-xs">{edit.dirty ? t("dirty") : t("synced")}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {edit.dirty ? t("Unsaved changes") : t("In sync")}
+                    </span>
                     <div className="flex gap-2">
-                      <Button variant="outline" onClick={() => api.workspaceDownload(edit.file.path)}>
-                        <DownloadIcon /> {t("download")}
+                      <Button
+                        variant="outline"
+                        onClick={() => api.workspaceDownload(edit.file.path)}
+                      >
+                        <DownloadIcon /> {t("Download")}
                       </Button>
                       <Button onClick={saveFile} disabled={!edit.dirty || edit.saving}>
-                        <SaveIcon /> {edit.saving ? t("saving") : t("save")}
+                        <SaveIcon /> {edit.saving ? t("Saving…") : t("Save")}
                       </Button>
                     </div>
                   </SheetFooter>
@@ -314,25 +350,25 @@ export default function WorkspacePage() {
         </SheetContent>
       </Sheet>
 
-      {/* New folder. */}
+      {/* New folder */}
       <Dialog open={mkdirOpen} onOpenChange={setMkdirOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>{t("newFolder")}</DialogTitle>
+            <DialogTitle>{t("New folder")}</DialogTitle>
           </DialogHeader>
           <Input
             autoFocus
             value={mkdirName}
             onChange={(e) => setMkdirName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doMkdir()}
-            placeholder={t("folderNamePlaceholder")}
+            placeholder={t("Folder name")}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setMkdirOpen(false)}>
-              {t("cancel")}
+              {t("Cancel")}
             </Button>
             <Button onClick={doMkdir} disabled={!mkdirName.trim()}>
-              {t("create")}
+              {t("Create")}
             </Button>
           </DialogFooter>
         </DialogContent>

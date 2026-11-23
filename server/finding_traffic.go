@@ -247,7 +247,7 @@ type evidencePreview struct {
 
 func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnapshot, side string, offset, length int64) (out evidencePreview, err error) {
 	if offset < 0 || length < 0 {
-		return out, errors.New("offset / length cannot be negative")
+		return out, errors.New("offset / length must not be negative")
 	}
 	if length == 0 || length > 8192 {
 		length = 8192
@@ -258,7 +258,7 @@ func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnaps
 	}
 	defer f.Close()
 	if offset > total {
-		return out, errors.New("offset exceeds body length")
+		return out, errors.New("offset exceeds the body length")
 	}
 	if _, err = f.Seek(offset, io.SeekStart); err != nil {
 		return out, err
@@ -283,7 +283,7 @@ func readEvidencePreview(store *evidence.Store, snapshot db.TrafficEvidenceSnaps
 	if out.Binary {
 		out.Content = fmt.Sprintf("[binary body, %d bytes; download to view]", total)
 	} else {
-		out.Content = string(bytes.ToValidUTF8(raw, []byte("�")))
+		out.Content = string(bytes.ToValidUTF8(raw, []byte("")))
 	}
 	return out, nil
 }
@@ -373,8 +373,8 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) toolGetFindingTraffic() actool.CoreTool {
-	return roTool("get_finding_traffic", "Read real traffic evidence bound to a finding, independent of capture settings. finding_id is the independent record ID returned in report_finding JSON, not the exploration node ID on the first line. Omit binding_id to read the list and version. Empty lists are normal; non-HTTP findings such as TCP or uncaptured findings can use textual/command evidence without binding. For existing bindings, read body chunks with binding_id, side (request/response), and offset. Pass the version read as evidence_version to update_finding_report; that tool still uses the exploration node ID for finding_id.",
-		objSchema(map[string]any{"finding_id": strParam("Independent finding record ID"), "binding_id": strParam("Binding ID from the list; omit to return the list"), "side": strParam("request or response, default response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
+	return roTool("get_finding_traffic", "Read the real traffic evidence already bound to a finding; does not depend on the capture switch. finding_id is the standalone finding record ID returned by report_finding JSON (not the exploration node ID on the first line). First call without binding_id to get the list and its version; an empty list is normal — for non-HTTP findings such as TCP, or when nothing was captured, reports can still be written from text/command evidence and binding is not mandatory. When bindings exist, read the body in segments by binding_id, side (request/response), and offset. When writing the report, pass the version you read as evidence_version to update_finding_report, whose finding_id is still the exploration node ID.",
+		objSchema(map[string]any{"finding_id": strParam("standalone finding record ID"), "binding_id": strParam("binding ID from the list; omit to return the list"), "side": strParam("request or response, default response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				FindingID      json.RawMessage `json:"finding_id"`

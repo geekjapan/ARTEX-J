@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 
+import { t } from "@/i18n";
 import { sseUrl } from "@/lib/api";
 import { isBtwCommand, type SideExchange, type SideHistory, sideAPI } from "@/lib/side-questions";
+import { setVisibleInterval } from "@/lib/polling";
 
-// randomUUID requires a secure context; provide a fallback for HTTP access by IP.
+// crypto.randomUUID is only available in secure contexts (https/localhost); it degrades when accessed via IP+http.
 function newSideRequestID(): string {
   return (
     globalThis.crypto?.randomUUID?.() ?? `btw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
@@ -24,7 +25,6 @@ function merge(old: SideExchange[], incoming: SideExchange[]) {
 }
 
 export function useSideQuestions(parent: string | null) {
-  const t = useTranslations("sideQuestion");
   const [stateParent, setStateParent] = useState(parent);
   const current = stateParent === parent;
   const [open, setOpen] = useState(false);
@@ -122,13 +122,12 @@ export function useSideQuestions(parent: string | null) {
   useEffect(() => {
     if (!open || !parent) return;
     void load();
-    const timer = setInterval(() => void load(), 2000);
-    return () => clearInterval(timer);
+    const stopPolling = setVisibleInterval(() => void load(), 2000);
+    return stopPolling;
   }, [open, parent, load]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reconnect after a clear attempt invalidates older callbacks.
   useEffect(() => {
-    void streamEpoch;
-
     if (!runningID) return;
     const version = epoch.current;
     const stream = new EventSource(sseUrl(`/api/side-questions/${runningID}/events`));
@@ -141,7 +140,7 @@ export function useSideQuestions(parent: string | null) {
         restoreFailedDraft([item]);
         if (item.status !== "running") stream.close();
       } catch {
-        setError(t("parseError"));
+        setError(t("Failed to parse side-question data; please reopen the panel"));
       }
     });
     stream.addEventListener("cleared", () => {
@@ -149,7 +148,7 @@ export function useSideQuestions(parent: string | null) {
       if (version === epoch.current) setItems([]);
     });
     return () => stream.close();
-  }, [runningID, streamEpoch, restoreFailedDraft, t]);
+  }, [runningID, streamEpoch, restoreFailedDraft]);
 
   const ask = async (input: string) => {
     const question = input.trim();

@@ -91,21 +91,6 @@ func TestItemTitlePlaceholderLocalized(t *testing.T) {
 	}
 }
 
-func TestAssetLineLocalized(t *testing.T) {
-
-	if got := assetLine([]string{"a.example.com", "b.example.com"}, 3); got != "a.example.com, b.example.com" {
-		t.Errorf("TestAssetLineLocalized: unexpected result (%q)", got)
-	}
-
-	got := assetLine([]string{"a", "b", "c", "d", "e"}, 2)
-	if hasHan(got) {
-		t.Errorf("TestAssetLineLocalized: unexpected result (%q)", got)
-	}
-	if !strings.Contains(got, "5 total") {
-		t.Errorf("TestAssetLineLocalized: unexpected result (%q)", got)
-	}
-}
-
 func TestLabelLanguageSelection(t *testing.T) {
 	original := Lang
 	t.Cleanup(func() { Lang = original })

@@ -1,15 +1,36 @@
 # Contributing
 
-
 Thank you for your interest in the global edition of ARTEX (`artex-global`). This document
 gathers the scope, policies, and procedures you should know before you start contributing.
 Before you send a contribution, please read [Authorized use and legal responsibility](#authorized-use-and-legal-responsibility)
 and [Localization policy](#localization-policy) first.
 
-- To report a bug or suggest a feature → use the [issue templates](https://github.com/jiwoochris/artex-global/issues/new/choose).
+- To report a bug or suggest a feature → use the [issue templates](https://github.com/geekjapan/ARTEX-J/issues/new/choose).
 - If you find a translation or localization error → use the "translation/localization error" issue template.
 - If you find a security vulnerability → **do not open a public issue**; follow the procedure in [SECURITY.md](SECURITY.md).
 - Everyone who takes part must follow the [Code of Conduct (CODE_OF_CONDUCT.md)](CODE_OF_CONDUCT.md).
+
+## First contribution
+
+- **Share feedback.** Check [open issues](https://github.com/geekjapan/ARTEX-J/issues) for the same problem or proposal and add any new details there. For a new idea, explain what you were trying to do and what would make it easier.
+- **Report a problem.** Include a short reproduction and the relevant environment. For a UI issue, a sanitized screenshot and the browser version can help. Remove credentials, private URLs, and sensitive task data before posting.
+- **Report a security issue.** Do not open a public issue for a vulnerability; follow [SECURITY.md](SECURITY.md) to report it privately.
+- **Send a small change.** A documentation correction or a focused UI improvement is a good place to start. Check [open pull requests](https://github.com/geekjapan/ARTEX-J/pulls) for overlapping work and refer to the relevant issue in your PR so readers can find the discussion.
+
+## Pull requests
+
+- **At most 7 open pull requests per contributor.** The repository enforces this with GitHub's pull request creation limit, drafts included: when you reach it, close or merge one before opening another. Review is manual, one change at a time, so a larger batch makes the queue unmanageable and slows everyone down, including you. If you have more changes queued, open one issue that lists them and wait for the current ones to be reviewed.
+- **One focused change per PR.** If a change has independent parts, split it into a small number of PRs and say in each description what the other parts depend on.
+- **Describe the change.** State the problem, the behavior change and what you tested. A pull request with no description is a request for changes.
+- **Provider support stays generic.** Any OpenAI- or Anthropic-compatible endpoint works through a model profile; provider convenience goes in as a neutral preset (name and base URL) or a docs recipe, with no vendor logos, promotional codes, baked vendor endpoints, or vendor-specific environment variables. A new wire format needs a schema migration, a profile save/load test, and a live connection test.
+
+## Issues
+
+- One problem per issue. Include the version or commit, what you ran and what you expected.
+
+## Security
+
+- Do not open a public issue for a vulnerability in ARTEX itself. Follow the [private reporting instructions](SECURITY.md#reporting-a-vulnerability).
 
 ---
 
@@ -87,12 +108,11 @@ docker run --rm -v "$PWD":/src -w /src \
 #### DB integration tests (postgres required)
 
 The `go test ./agent/` above **quietly skips the DB integration tests** that only run when
-connected to PostgreSQL. Six packages — `agent`, `config`, `db`, `evidence`, `llmrec`,
-`server` — contain tests that require a real database; if there is no `ARTEX_PG_DSN`
-environment variable and no `database` entry in the config file, those tests are skipped with
-`--- SKIP` and the package still ends in `ok`. As a result, if you fix one of these six
-packages and verify without a DSN, **it can pass locally (ok) while the PR's `go-db` job
-fails.**
+connected to PostgreSQL. Several packages (for example `agent`, `config`, `db`, `evidence`,
+`intercept`, `llmrec`, `server`) contain tests that require a real database; if there is no
+`ARTEX_PG_DSN` environment variable and no `database` entry in the config file, those tests are
+skipped with `--- SKIP` and the package still ends in `ok`. As a result, if you fix one of these
+packages and verify without a DSN, **it can pass locally (ok) while the PR's CI `go` job fails.**
 
 To run these tests locally, bring up PostgreSQL and pass `ARTEX_PG_DSN`. The example below
 launches the same `postgres:16-alpine` as CI on an isolated network, reusing the named volumes
@@ -117,8 +137,8 @@ docker run --rm --network artexko-db -v "$PWD":/src -w /src \
 docker rm -f artexko-pg && docker network rm artexko-db
 ```
 
-CI's `go-db` job **isolates each of these six packages with its own postgres** and forces them
-to run before merge (`.github/workflows/ci.yml`). If you changed a DB integration package, we
+CI's `go` job runs the whole suite against a postgres service, one package at a time
+(`go test -p 1 ./...`, see `.github/workflows/ci.yml`). If you changed a DB integration package, we
 recommend verifying that package directly with the method above before you open the PR.
 
 ### Frontend (web)
@@ -150,8 +170,8 @@ Formatting and linting before commit are managed with Biome. `lint-staged` autom
 ### Full run (Docker Compose)
 
 ```bash
-cp .env.example .env     # set POSTGRES_PASSWORD
-docker compose up -d     # start artex + postgres → http://localhost:8787
+cp .env.example .env         # set POSTGRES_PASSWORD
+docker compose up -d --build # build artex from this checkout, start artex + postgres → http://localhost:8787
 ```
 
 ---
@@ -215,8 +235,8 @@ this contract, so if you change only a rule and do not update the tests/layer, t
 
 - **Ground every indicator in an observable fact.** The strings, User-Agents, and behavioral
   thresholds a rule uses must be ones actually found in this repository's source, and must not be
-  inferred. State the source file that is the basis for the rule (for example, the `artex-enrich/1.0`
-  indicator is confirmed in `enrich/enrich.go`). The indicator-match tests
+  inferred. State the source file that is the basis for the rule (for example, the guard audit
+  marker is confirmed in `guard/guard.go`). The indicator-match tests
   ([`detections/tests/indicators/`](detections/tests/indicators/)) check that each indicator is
   still present in both the upstream source and the rule, so if an upstream resync changes a source
   string, the test fails unless you fix the rule along with it. If you change the machine-readable
@@ -281,7 +301,7 @@ from step 3 of the contribution flow above).
 These eight tests are run by the repository CI
 ([`.github/workflows/detections.yml`](.github/workflows/detections.yml)) on every push/PR that changes
 anything under `detections/`. The indicator-match test also runs when the upstream source files those
-indicators point to (`enrich/`, `selfupdate/`, `guard/`, `db/`, `cmd/artex/main.go`) change, catching the
+indicators point to (`enrich/`, `guard/`, `db/`, `cmd/artex/main.go`) change, catching the
 case where an upstream resync changes a User-Agent, marker, or default port and silently makes a rule
 stale. So a change that updates only a rule without updating the tests/layer, a rule that breaks a SigmaHQ
 convention, or a rule that is inconsistent with the source shows up red in CI before merge.

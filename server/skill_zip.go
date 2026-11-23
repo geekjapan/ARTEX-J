@@ -12,13 +12,20 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
+// Go's archive/zip ships only Store(0) and Deflate(8) decompressors; any other
+// method returns "zip: unsupported compression algorithm". Archivers at
+// non-default settings often write other methods (7-Zip's bzip2, WinZip's
+// zstd), so the two a pure-Go build can decode are registered here; the ones we
+// truly cannot decode (Deflate64 / LZMA / XZ / PPMd / encrypted archives) get a
+// clear error message before extraction instead of surfacing the raw
+// underlying error to the user.
 const (
 	zipMethodStore     = 0
 	zipMethodDeflate   = 8
 	zipMethodDeflate64 = 9
 	zipMethodBzip2     = 12
 	zipMethodLZMA      = 14
-	zipMethodZstdPKW   = 20 // Original PKWARE method number for Zstandard.
+	zipMethodZstdPKW   = 20 // the number PKWARE originally assigned to zstd
 	zipMethodZstd      = 93
 	zipMethodXZ        = 95
 	zipMethodJPEG      = 96
@@ -39,7 +46,7 @@ var zipMethodNames = map[uint16]string{
 	zipMethodJPEG:      "JPEG",
 	zipMethodWavPack:   "WavPack",
 	zipMethodPPMd:      "PPMd",
-	zipMethodAES:       "AES encryption",
+	zipMethodAES:       "AES encrypted",
 }
 
 const (
@@ -54,7 +61,7 @@ func zipMethodName(m uint16) string {
 	if n, ok := zipMethodNames[m]; ok {
 		return n
 	}
-	return "Unknown"
+	return "unknown"
 }
 
 // newSkillZipReader parses an uploaded archive and registers the extra decompressors
@@ -87,13 +94,16 @@ func skillZipEntries(zr *zip.Reader) []skillZipEntry {
 		name := zipEntryName(f)
 		if strings.HasPrefix(name, "__MACOSX/") || strings.Contains(name, "/__MACOSX/") ||
 			path.Base(name) == ".DS_Store" {
-			continue
+			continue // macOS archiving leftovers
 		}
 		out = append(out, skillZipEntry{f: f, name: name})
 	}
 	return out
 }
 
+// zipEntryName returns the entry path as stored. Names written without the UTF-8
+// flag in a legacy code page are not transcoded; invalid UTF-8 then fails path
+// validation instead of being guessed into the wrong characters.
 func zipEntryName(f *zip.File) string {
 	return f.Name
 }

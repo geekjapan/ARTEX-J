@@ -25,10 +25,11 @@ carries the same honest caveat as the matching Sigma rule or indicator row.
   `<data-dir>/traffic/_ca/mitmproxy-ca-cert.pem`, and the sibling `_index/index.sqlite` and `_blobs/`
   ([`traffic/traffic.go`](../../traffic/traffic.go); the data directory default is `data/` next to the binary).
   The CA is the trust anchor of an adversary-in-the-middle traffic recorder (ATT&CK T1557).
-- **Log markers** — the enrichment prober UA `artex-enrich/1.0` ([`enrich/enrich.go`](../../enrich/enrich.go)),
-  the self-update egress UA `artex-selfupdate` ([`selfupdate/github.go`](../../selfupdate/github.go)), and
-  the platform-guard audit marker ([`guard/guard.go`](../../guard/guard.go); kept verbatim, including the
-  literal framing, so the grep matches) in the log file(s) you point it at. Rotated logs compressed as
+- **Log markers** — the platform-guard audit marker ([`guard/guard.go`](../../guard/guard.go); kept
+  verbatim, including the literal framing, so the grep matches), plus the legacy hyphen form
+  `[ARTEX platform control - not target defense]` older builds wrote, in the log file(s) you point it at.
+  The former enrichment and self-update User-Agents (`artex-enrich/1.0`, `artex-selfupdate`) are no longer
+  emitted by current source (legacy, older builds only) and are not checked. Rotated logs compressed as
   `.gz`/`.bz2`/`.xz` are decompressed and scanned too, so the host's log history is covered; a format with
   no standard-library codec (`.zst`/`.lz4`) is reported as **skipped** rather than silently treated as
   clean — decompress it first or `grep` it by hand.

@@ -41,7 +41,7 @@ func TestUpgradeFromOldInstall(t *testing.T) {
 	if _, err := old.Exec(ftsSchema); err != nil {
 		t.Fatal(err)
 	}
-
+	// three historical flows, including one row with legacy path<>''
 	for i, row := range [][]any{
 		{"1700000000-0001", "old.example.com", ""},
 		{"1700000000-0002", "old.example.com", ""},
@@ -52,10 +52,10 @@ VALUES(?,?,?,'GET','/x','http://x/x',200,'text/html',0,9,?)`, row[0], 1700000000
 			t.Fatal(err)
 		}
 		if _, err := old.Exec(`INSERT INTO exchange_bodies(id,req_head,req_body,resp_head,resp_body)
-VALUES(?,'GET /x','','HTTP 200','Legacy body')`, row[0]); err != nil {
+VALUES(?,'GET /x','','HTTP 200','legacy body text')`, row[0]); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := old.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, i+1, "Legacy body secret-token"); err != nil {
+		if _, err := old.Exec(`INSERT INTO ex_fts(rowid,content) VALUES(?,?)`, i+1, "legacy body text secret-token"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,63 +67,66 @@ VALUES(?,'GET /x','','HTTP 200','Legacy body')`, row[0]); err != nil {
 		t.Fatal(err)
 	}
 
+	// ---- new version takes over
 	tr, err := Open(dir, "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("new version cannot open legacy database: %v", err)
+		t.Fatalf("new version cannot open the old database: %v", err)
 	}
 	defer tr.Close()
 
+	// 1. must be the same file — no silently opening a new empty database
 	if st2, err := os.Stat(path); err != nil || st2.Size() == 0 {
-		t.Fatalf("unexpected original index file: size=%v err=%v", st2, err)
+		t.Fatalf("original index file abnormal: size=%v err=%v", st2, err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, "_index")); len(entries) > 3 {
 		for _, e := range entries {
 			t.Logf("under _index: %s", e.Name())
 		}
-		t.Fatal("unexpected files under _index; DSN may point at another database")
+		t.Fatal("unexpected files under _index; the DSN may point to a different database")
 	}
-	t.Logf("legacy database has %d bytes; new version uses the same file", stat.Size())
+	t.Logf("old database %d bytes, still the same file after the new version takes over", stat.Size())
 
+	// 2. all historical data is visible
 	n, err := tr.Count()
 	if err != nil || n != 3 {
-		t.Fatalf("Count=(%d,%v), expected (3,nil) —— legacy traffic lost", n, err)
+		t.Fatalf("Count=(%d,%v), want (3,nil) — historical traffic lost", n, err)
 	}
-
+	// 3. historical full-text index is still searchable
 	if tr.fts {
 		rows, err := tr.query("old.example.com", "", "secret-token", 0, 10)
 		if err != nil {
-			t.Fatalf("legacy full-text search failed: %v", err)
+			t.Fatalf("historical full-text search failed: %v", err)
 		}
 		if len(rows) != 2 {
-			t.Fatalf("legacy full-text search matched %d entries, expected 2", len(rows))
+			t.Fatalf("historical full-text search hit %d rows, want 2", len(rows))
 		}
 	}
-
+	// 4. historical bodies are still readable
 	if _, resp, err := tr.Get("1700000000-0001"); err != nil {
-		t.Fatalf("failed to read legacy body: %v", err)
+		t.Fatalf("failed to read historical body: %v", err)
 	} else if resp == "" {
-		t.Fatal("legacy response is empty")
+		t.Fatal("historical response is empty")
 	}
-
+	// 5. the old database must not be misdetected as incremental-vacuum-enabled
 	if tr.incrementalVacuum {
-		t.Fatal("legacy database incorrectly reports incremental vacuum")
+		t.Fatal("old database misdetected as incremental-vacuum-enabled")
 	}
-
+	// 6. deletion still works, and reclamation converges on the old database
 	deleted, err := tr.DeleteHostsExact([]string{"old.example.com"})
 	if err != nil || deleted != 2 {
-		t.Fatalf("DeleteHostsExact=(%d,%v), expected (2,nil)", deleted, err)
+		t.Fatalf("DeleteHostsExact=(%d,%v), want (2,nil)", deleted, err)
 	}
 	tr.reaping.Wait()
 	if n, err := tr.Count(); err != nil || n != 1 {
-		t.Fatalf("after deletion Count=(%d,%v), expected (1,nil)", n, err)
+		t.Fatalf("after delete Count=(%d,%v), want (1,nil)", n, err)
 	}
-
+	// 7. the legacy path<>'' row is not affected
 	var legacyPath string
 	if err := tr.DB().QueryRow(`SELECT path FROM exchanges`).Scan(&legacyPath); err != nil {
 		t.Fatal(err)
 	}
 	if legacyPath == "" {
-		t.Fatal("legacy row path was cleared")
+		t.Fatal("legacy row's path was cleared")
 	}
 }
 
@@ -145,17 +148,17 @@ func TestDowngradeToOldBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	old := openLegacyIndex(t, dir)
+	old := openLegacyIndex(t, dir) // old binary takes over
 	defer old.Close()
 	var n int
 	if err := old.QueryRow(`SELECT COUNT(*) FROM exchanges`).Scan(&n); err != nil || n != 5 {
-		t.Fatalf("legacy version read (%d,%v), expected (5,nil)", n, err)
+		t.Fatalf("old version read (%d,%v), want (5,nil)", n, err)
 	}
 	if _, err := old.Exec(`INSERT INTO exchanges(id,ts,host,method,url_template,url,status,content_type,req_len,resp_len,path)
 VALUES('x',1,'new.example.com','GET','/x','http://x/x',200,'',0,0,'')`); err != nil {
-		t.Fatalf("legacy version write failed: %v", err)
+		t.Fatalf("old version write failed: %v", err)
 	}
 	if _, err := old.Exec(`DELETE FROM exchanges WHERE host='keep.example.com'`); err != nil {
-		t.Fatalf("legacy version delete failed: %v", err)
+		t.Fatalf("old version delete failed: %v", err)
 	}
 }

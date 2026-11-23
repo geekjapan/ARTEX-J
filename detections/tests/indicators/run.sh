@@ -4,8 +4,8 @@
 # (see check.py for the assertions). It proves the one thing the Sigma, Suricata,
 # and ATT&CK tests do not: that each rule's pinned indicator is still the string
 # ARTEX's own source actually emits. The realistic rot it catches is an upstream
-# re-sync that bumps the prober User-Agent or rewrites the guard marker — every
-# other test stays green while the deployed rule silently stops matching.
+# re-sync that rewrites the guard marker or drops an emitter — every other test
+# stays green while the deployed rule silently stops matching.
 #
 # No host dependency beyond Docker: the check is pure Python standard library and
 # runs in a container with only the rule tree, the published indicator list, the
@@ -24,8 +24,6 @@ PYTHON_IMAGE="${PYTHON_IMAGE:-python:3.12-slim}"
 docker run --rm \
   -e ARTEX_REPO_ROOT=/repo \
   -v "$REPO/detections:/repo/detections:ro" \
-  -v "$REPO/enrich:/repo/enrich:ro" \
-  -v "$REPO/selfupdate:/repo/selfupdate:ro" \
   -v "$REPO/guard:/repo/guard:ro" \
   -v "$REPO/db:/repo/db:ro" \
   -v "$REPO/cmd:/repo/cmd:ro" \
