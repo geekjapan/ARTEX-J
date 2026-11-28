@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -139,6 +141,10 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 // One ToolSet is created per planner/worker run; per-run signals live here.
 type ToolSet struct {
 	findingRecorder FindingRecorder
+	// triage, if set, is an advisory decision-model client used for closed-list
+	// judgements (currently the duplicate check in report_finding). nil = the
+	// judgement is left to the main model, exactly as before. See agent/triage.go.
+	triage TriageClient
 	// trafficProofChecker verifies that a bound snapshot's source_traffic_id
 	// exists in the live capture store during prove_goal. Planner.Plan wires it
 	// from the finding recorder; nil or any error fails closed.
@@ -319,6 +325,8 @@ func (t *ToolSet) ListWorkerTracesTool() actool.CoreTool   { return t.listWorker
 func (t *ToolSet) SearchWorkerTracesTool() actool.CoreTool { return t.searchAllWorkerTraces() }
 func (t *ToolSet) NodeDetailTool() actool.CoreTool         { return t.nodeDetail() }
 func (t *ToolSet) AddHintTool() actool.CoreTool            { return t.addHint() }
+func (t *ToolSet) SetGoalsTool() actool.CoreTool           { return t.setGoals() }
+func (t *ToolSet) SetConstraintsTool() actool.CoreTool     { return t.setConstraints() }
 
 // SetEnrich wires the async enrichment engine (DNS/HTTP auto-completion).
 func (t *ToolSet) SetEnrich(e EnrichTrigger) { t.enrich = e }
@@ -493,7 +501,12 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	for _, g := range goals {
 		var p map[string]any
 		_ = json.Unmarshal(g.Payload, &p)
-		gsum = append(gsum, map[string]any{"id": g.ID, "state": g.State, "text": p["text"]})
+		text, _ := p["text"].(string)
+		text = strings.TrimSpace(text)
+		if text == "" {
+			continue
+		}
+		gsum = append(gsum, map[string]any{"id": g.ID, "state": g.State, "text": text})
 	}
 	out["goals"] = gsum
 	// hints: strategic hints attached to the graph by the human/main agent via
@@ -633,6 +646,12 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 		if len(recentFacts) >= recentFactsCap {
 			break
 		}
+		if _, isHyp := isHypothesisNode(n); isHyp {
+			continue
+		}
+		if _, isCap := isCapabilityNode(n); isCap {
+			continue
+		}
 		if hidden(n.ID) {
 			continue // folded into a digest and still cold — see cold_digests
 		}
@@ -673,11 +692,39 @@ func (t *ToolSet) graphOverviewData() map[string]any {
 	// the original task (root) so the planner always has it, not just the
 	// decomposed goals.
 	if description, goal, err := t.ts.Root(); err == nil {
-		out["task"] = map[string]any{"description": description, "goal": goal}
+		task := map[string]any{}
+		if d := strings.TrimSpace(description); d != "" {
+			task["description"] = d
+		}
+		if g := strings.TrimSpace(goal); g != "" {
+			task["goal"] = g
+		}
+		if len(task) > 0 {
+			out["task"] = task
+		}
 	}
 	// Direct source tasks are a live, read-only blackboard view. Keep their
 	// summaries in a separate field so their intents never enter this task's
 	// frontier or get mistaken for locally claimable work.
+	if heldCap, reqCap, closedCap := t.capabilityOverview(); len(heldCap) > 0 || len(reqCap) > 0 || len(closedCap) > 0 {
+		if len(heldCap) > 0 {
+			out["capabilities_held"] = heldCap
+		}
+		if len(reqCap) > 0 {
+			out["capabilities_required"] = reqCap
+		}
+		if len(closedCap) > 0 {
+			out["capabilities_closed"] = closedCap
+		}
+	}
+	if openHyp, closedHyp := t.hypothesisOverview(); len(openHyp) > 0 || len(closedHyp) > 0 {
+		if len(openHyp) > 0 {
+			out["open_hypotheses"] = openHyp
+		}
+		if len(closedHyp) > 0 {
+			out["closed_hypotheses"] = closedHyp
+		}
+	}
 	out["related_tasks"] = t.relatedTaskOverviews()
 	// coverage: a rough reference for asset test coverage — among the assets inside
 	// the scope (task_scope), the share touched by facts + by_type (total/tested per
@@ -1157,6 +1204,49 @@ func (t *ToolSet) listFindings() actool.CoreTool {
 // context, so default to the newest page and let the agent page/filter for more.
 const factsPageSize = 20
 
+// toolPageMax is the largest page an agent list tool will return or allocate.
+// list_facts already stops at 100. The same ceiling keeps a model-supplied
+// limit from becoming a slice allocation or an unbounded query.
+const toolPageMax = 100
+
+// toolOffsetMax bounds a model-supplied SQL offset. The page size is already
+// capped; this stops a huge offset from turning one call into a long scan.
+const toolOffsetMax = 1_000_000
+
+// toolPageIndexMax bounds the page number used with a capped page size so the
+// offset multiplication cannot overflow.
+const toolPageIndexMax = 10_000
+
+func clampToolLimit(n, def int) int {
+	if n <= 0 {
+		return def
+	}
+	if n > toolPageMax {
+		return toolPageMax
+	}
+	return n
+}
+
+func clampToolOffset(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > toolOffsetMax {
+		return toolOffsetMax
+	}
+	return n
+}
+
+func clampToolPage(n int) int {
+	if n <= 0 {
+		return 1
+	}
+	if n > toolPageIndexMax {
+		return toolPageIndexMax
+	}
+	return n
+}
+
 func (t *ToolSet) listFacts() actool.CoreTool {
 	return t.readExpTool("list_facts", "Page through the [exploration facts/conclusions] of this task and directly related tasks, newest first (compact: id+summary+state+origin+source; origin is the writer, source the declared source of the content; overlong summaries are truncated — full text via node_detail(id)). All parameters optional: limit (default 20, max 100), before (cursor; pass the previous page's next_before for an older page; omit/0 = the newest page), q (filter by summary keyword). Returns {facts, total, has_more, next_before}: total is the filtered count; when has_more=true, keep paging with next_before. Related-task entries carry source_task_id/inherited=true and are read-only. For findings see list_findings.",
 		obj(map[string]any{
@@ -1242,10 +1332,15 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 
 // intentItem is one exploration direction of an add_intent batch/single call.
 type intentItem struct {
-	Summary   string            `json:"summary"`
-	AssetIDs  []json.RawMessage `json:"asset_ids"`
-	ParentIDs []json.RawMessage `json:"parent_ids"`
-	Priority  int               `json:"priority"`
+	Summary      string            `json:"summary"`
+	AssetIDs     []json.RawMessage `json:"asset_ids"`
+	ParentIDs    []json.RawMessage `json:"parent_ids"`
+	Priority     int               `json:"priority"`
+	HypothesisID json.RawMessage   `json:"hypothesis_id"`
+	NewEvidence  string            `json:"new_evidence"`
+	ReopenReason string            `json:"reopen_reason"`
+	Gains        []json.RawMessage `json:"gains"`
+	Consumes     []json.RawMessage `json:"consumes"`
 }
 
 // addOneIntent creates one intent node, links its upstream lineage, and returns the id.
@@ -1257,6 +1352,13 @@ type intentItem struct {
 func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if strings.TrimSpace(it.Summary) == "" {
 		return 0, fmt.Errorf("summary must not be empty")
+	}
+	if err := t.checkClosedHypothesis(it); err != nil {
+		return 0, err
+	}
+	capWarn, err := t.checkIntentCapabilities(it)
+	if err != nil {
+		return 0, err
 	}
 	// Validate anchors first (before creating the node, so a bad anchor leaves no orphan intent).
 	parents := pidList(it.ParentIDs)
@@ -1294,6 +1396,15 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if len(anchors) > 0 {
 		payload["asset_ids"] = anchors
 	}
+	if len(it.Gains) > 0 {
+		payload["gains"] = it.Gains
+	}
+	if len(it.Consumes) > 0 {
+		payload["consumes"] = it.Consumes
+	}
+	if capWarn != "" {
+		payload["capability_shadow_warning"] = capWarn
+	}
 	id, err := t.ts.AddIntent(payload, priority, anchors, "planner")
 	if err != nil {
 		return 0, err
@@ -1318,11 +1429,16 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 	return t.writeExpTool("add_intent", "Generate [exploration directions] into the frontier and link them into the exploration graph. An intent is an open exploration direction, not a fixed type — describe freely in one summary sentence what to explore/verify/exploit.\n"+
 		"★Batch preferred: put multiple new directions filtered in one round into the intents array in a single submission (saves round trips vs. one call per item). Returns an ids array, same length and order as intents (failed items get id=0, details in errors). For a single intent, omit intents and pass the top-level summary.",
 		obj(map[string]any{
-			"intents":    map[string]any{"type": "array", "description": "[Prefer this] array of exploration directions to add, processed in order. Each element has the same fields as the top-level ones below (summary/asset_ids/parent_ids/priority). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
-			"summary":    str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
-			"asset_ids":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
-			"parent_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
-			"priority":   intp("priority 0-10, default 5"),
+			"intents":       map[string]any{"type": "array", "description": "[Prefer this] array of exploration directions to add, processed in order. Each element has the same fields as the top-level ones below (summary/asset_ids/parent_ids/priority). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
+			"summary":       str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
+			"asset_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
+			"parent_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
+			"priority":      intp("priority 0-10, default 5"),
+			"hypothesis_id": idp("optional: hypothesis node id this intent tests"),
+			"new_evidence":  str("required when reopening a closed hypothesis"),
+			"reopen_reason": str("required when reopening a closed hypothesis"),
+			"gains":         map[string]any{"type": "array", "description": "capabilities this intent aims to acquire (capability ids or {verb,object} objects)", "items": map[string]any{}},
+			"consumes":      map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -1418,6 +1534,9 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 			// A fact proves a goal only when it was seen directly (#124, F5): an inferred
 			// conclusion, or one without a confidence, is refused and the goal stays open.
 			// The confidence is declared by the agent that recorded the fact.
+			if cp, isCap := isCapabilityNode(evidenceNode); isCap && !cp.Verified {
+				return actool.Errorf(fmt.Sprintf("prove_goal refused: capability #%d is unverified (requires a proving finding, fact, or traffic reference)", ev)), nil
+			}
 			if evidenceNode.Kind == db.KindFact {
 				var fp map[string]any
 				_ = json.Unmarshal(evidenceNode.Payload, &fp)
@@ -1525,11 +1644,13 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			"items": obj(map[string]any{"traffic_id": str("a real traffic ID returned by traffic_search"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("how this traffic supports the finding's conclusion")}, "traffic_id")},
 		"counterevidence":      str("optional: what you tested that did not work (variants, paths, or bypasses that were blocked or came back negative). Fill it when your confidence is not high; omitting it never blocks reporting."),
 		"confidence_rationale": str("optional: why the conclusion holds (which observation rules out the benign explanation). Fill it when your confidence is not high; omitting it never blocks reporting."),
+		"force_register":       map[string]any{"type": "boolean", "description": "optional: register even though the advisory duplicate check would suppress this finding. Use it only after a suppression when the new evidence is in fact a distinct defect (different endpoint, parameter or root cause); the suppression answer says so and names the finding it matched."},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
 			Counterevidence                              string            `json:"counterevidence"`
 			ConfidenceRationale                          string            `json:"confidence_rationale"`
+			ForceRegister                                bool              `json:"force_register"`
 			IntentID                                     json.RawMessage   `json:"intent_id"`
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
@@ -1550,22 +1671,69 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if !findingTrafficBindingEnabled() {
 			a.TrafficRefs, a.EvidenceHintID = nil, nil
 		}
-		// A model routinely emits "evidence_hint_id": 0 meaning "absent" — the field
-		// is optional, so 0 must mean "no hint", not an error. A hint id that does
-		// not resolve to a local hint node (passing a fact node number is the common
-		// case) must not sink an otherwise complete finding either: when explicit
-		// traffic_refs are present they are sufficient on their own, so degrade to
-		// them and keep the finding. Only a call with neither usable hint nor usable
-		// refs fails.
-		refs, err := t.findingRefsFromHint(pid(a.EvidenceHintID), a.TrafficRefs)
+		// A model routinely emits "evidence_hint_id": 0 (or null/"") meaning "absent",
+		// or passes a stale/non-hint node ID. Because evidence_hint_id is optional and
+		// findings without bound traffic are valid (the report agent binds traffic later),
+		// a stale or non-local hint ID must degrade cleanly to whatever valid explicit
+		// traffic_refs were passed (including none) instead of discarding the finding (#550).
+		hintID := pid(a.EvidenceHintID)
+		var ignoredHintNote string
+		refs, err := t.findingRefsFromHint(hintID, a.TrafficRefs)
 		if err != nil {
-			if degraded, derr := db.NormalizeTrafficRefs(a.TrafficRefs); derr == nil && len(degraded) > 0 {
+			if errors.Is(err, errEvidenceHintNotFound) {
+				degraded, derr := db.NormalizeTrafficRefs(a.TrafficRefs)
+				if derr != nil {
+					return actool.Errorf(derr.Error()), nil
+				}
+				refs = degraded
+				ignoredHintNote = fmt.Sprintf("Ignored stale or non-local evidence_hint_id=%d; finding recorded without hint references.", hintID)
+			} else if degraded, derr := db.NormalizeTrafficRefs(a.TrafficRefs); derr == nil && len(degraded) > 0 {
 				refs = degraded
 			} else {
 				return actool.Errorf(err.Error()), nil
 			}
 		}
 		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale}
+		// Advisory dedup (agent/triage.go): a decision model answers "same defect as
+		// an already registered finding?" in one small request instead of a
+		// main-model turn. A confident duplicate is not registered a second time —
+		// the caller is told which finding to extend. Every failure path (no client,
+		// no existing findings, transport error, low confidence) falls through to
+		// the normal registration below.
+		//
+		// force_register is the way back out of a wrong suppression: without it the
+		// advice "register it again if it is distinct" is unactionable, because the
+		// retry hits the same check and is suppressed again.
+		if a.ForceRegister {
+			slog.Info("[triage] override: force_register set, registering without duplicate check", "candidate", a.Name)
+		} else if dup, ok := t.fingerprintDuplicate(input); ok {
+			res := map[string]any{
+				"duplicate_of_finding_id":      dup.FindingID,
+				"duplicate_of_finding_node_id": dup.NodeID,
+				"dedup_source":                 "fingerprint",
+				"fingerprint":                  dup.Fingerprint,
+				"evidence_status":              "duplicate_not_registered",
+				"note": fmt.Sprintf("Deterministic fingerprint (%s) matched already registered finding_id %d (exploration node %d), so no new finding was created. "+
+					"To extend that finding with new evidence, call update_finding_report with finding_id=%d (it addresses the NODE id, not the findings-table id). "+
+					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true.",
+					dup.Fingerprint, dup.FindingID, dup.NodeID, dup.NodeID),
+			}
+			raw, _ := json.Marshal(res)
+			return actool.Text(fmt.Sprintf("finding matched existing finding_id %d (node %d, fingerprint %s) — not registered again\n%s", dup.FindingID, dup.NodeID, dup.Fingerprint, raw)), nil
+		} else if ans, ok := t.triageDuplicate(ctx, input); ok && triageDuplicateHit(ans) {
+			res := map[string]any{
+				"duplicate_of_finding_id":      ans.DuplicateOf,
+				"duplicate_of_finding_node_id": ans.DuplicateOfNode,
+				"triage_confidence":            ans.Confidence,
+				"evidence_status":              "duplicate_not_registered",
+				"note": fmt.Sprintf("Triage matched this finding to already registered finding_id %d (exploration node %d), so no new finding was created. "+
+					"To extend that finding, call update_finding_report with finding_id=%d (it addresses the NODE id, not the findings-table id). "+
+					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true.",
+					ans.DuplicateOf, ans.DuplicateOfNode, ans.DuplicateOfNode),
+			}
+			raw, _ := json.Marshal(res)
+			return actool.Text(fmt.Sprintf("finding matched to existing finding_id %d (node %d, triage confidence %.2f) — not registered again\n%s", ans.DuplicateOf, ans.DuplicateOfNode, ans.Confidence, raw)), nil
+		}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)
@@ -1602,6 +1770,13 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			result.EvidenceNote = "Finding saved without bound traffic (recorded and visible, but cannot close a goal via prove_goal until verified traffic matching its asset is bound). Bind verified HTTP traffic via bind_finding_traffic or the findings page; for non-HTTP goals, prove the goal with an observed tool_output fact. Do not create the finding again."
 			if !findingTrafficBindingEnabled() {
 				result.EvidenceNote = "Finding saved without bound traffic. Automatic agent traffic binding is off: this finding remains visible but cannot close a goal unless traffic is bound manually later (or a non-HTTP goal is proven with an observed tool_output fact)."
+			}
+		}
+		if ignoredHintNote != "" {
+			if result.EvidenceNote != "" {
+				result.EvidenceNote = ignoredHintNote + " " + result.EvidenceNote
+			} else {
+				result.EvidenceNote = ignoredHintNote
 			}
 		}
 		raw, _ := json.Marshal(result)
@@ -1969,6 +2144,7 @@ func (t *ToolSet) setGoals() actool.CoreTool {
 			"★Batch preferred: put multiple goals in the goals array in a single submission; the returned ids match it in length and order (failed items get id=0, details in errors). For a single goal, omit goals and pass the top-level text.\n"+
 			"vulnclass is optional: the corresponding vulnerability class (e.g. SQLi/IDOR); leave empty for business-logic goals. Whether a goal is met is judged and marked met by the system; this tool only adds.",
 		obj(map[string]any{
+			"task_id":   str("optional: target task id (required when called from a task-less chat agent such as Auto)"),
 			"goals":     map[string]any{"type": "array", "description": "[Prefer this] array of goals to add, processed in order. Each element: text (required, an independently verifiable final goal) + vulnclass (optional). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
 			"text":      str("[single] one independently verifiable final goal"),
 			"vulnclass": str("[single] the corresponding vulnerability class (if clear), e.g. SQLi/IDOR; may be empty for business-logic goals"),
@@ -2070,6 +2246,7 @@ func (t *ToolSet) setConstraints() actool.CoreTool {
 			"★Batch preferred: put multiple constraints in the constraints array in a single submission; the returned ids match it in length and order (failed items get id=0, details in errors). For a single constraint, omit constraints and pass the top-level text/type.\n"+
 			"Register only constraints [explicitly stated] in the task goal/description — don't invent any; when unsure about the type, use deny (more conservative).",
 		obj(map[string]any{
+			"task_id":     str("optional: target task id (required when called from a task-less chat agent such as Auto)"),
 			"constraints": map[string]any{"type": "array", "description": "[Prefer this] array of constraints to add, processed in order. Each element: text (required, one constraint) + type (allow|deny). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
 			"text":        str("[single] the content of one operation constraint"),
 			"type":        str("[single] allow or deny; defaults to deny when omitted"),
@@ -2485,7 +2662,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 			"Only executed ones are listed (running/done/exhausted/blocked/stopped), not the not-yet-run open ones. Note: your task boundary is still the intent you claimed; looking at other works is only for reusing observations/avoiding duplicate work.",
 		obj(map[string]any{
 			"q":     str("filter by summary keyword (optional)"),
-			"limit": intp("return cap, default 50 (optional)"),
+			"limit": intp("return cap, default 50, max 100 (optional)"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -2493,10 +2670,7 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 				Limit int    `json:"limit"`
 			}
 			_ = json.Unmarshal(in, &a)
-			limit := a.Limit
-			if limit <= 0 {
-				limit = 50
-			}
+			limit := clampToolLimit(a.Limit, 50)
 			all, err := t.ts.ListByKindWithSources(db.KindIntent, 500)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -2534,10 +2708,10 @@ func (t *ToolSet) listWorkerTraces() actool.CoreTool {
 // PlannerTools is the read + intent-generation + goal-judgement tool set.
 func (t *ToolSet) PlannerTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(),
+		t.graphOverview(), t.listFindings(), t.listFacts(), t.nodeDetail(), t.knowledgeLookup(),
 		// cold-digest §6.1: restore folded cold nodes (digest body → members → detail).
 		t.expandDigest(),
-		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.addIntent(), t.proveGoal(), t.goalMet(),
+		t.getWorkerOutput(), t.getWorkerTrace(), t.searchAllWorkerTraces(), t.listGoals(), t.upsertHypothesis(), t.recordCapability(), t.addIntent(), t.proveGoal(), t.goalMet(),
 		t.killWorkTool(), t.steerWorkTool(),
 		// report_finding: if the planner itself has confirmed a finding during
 		// situational assessment, it can register it directly (same tool as the worker's).
