@@ -1,5 +1,8 @@
 "use client";
 
+import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
+import { useModernInterface, isModernInterface } from "@/lib/preferences/interface-mode";
+
 import * as React from "react";
 
 import Link from "next/link";
@@ -294,7 +297,12 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
   return -compareTaskIDs(left.id, right.id);
 }
 
+const classicColumns = ["id", "name", "description", "goal", "status", "progress"] as const;
+const modernColumns = ["name", "status", "progress", "id", "description", "goal"] as const;
+
 export default function TasksPage() {
+  const modern = useModernInterface();
+  const columnOrder = modern ? modernColumns : classicColumns;
   // The sidebar's company switcher: the server returns only the tasks scoped to it.
   const companyId = useActiveCompanyID();
   const [activeTab, setActiveTab] = React.useState("current");
@@ -319,6 +327,11 @@ export default function TasksPage() {
   const [movingCategory, setMovingCategory] = React.useState(false);
 
   React.useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("status");
+    if (isModernInterface() && (status === "running" || status === "done" || status === "all")) {
+      setStatusFilter(status);
+      return;
+    }
     const raw = getLocalStorageValue(TASK_FILTER_PREFERENCE_KEY);
     if (raw) {
       try {
@@ -812,6 +825,40 @@ export default function TasksPage() {
     [movingCategory, refreshCategoriesAndTasks, selectedIds],
   );
 
+  const headings = {
+    name: (
+      <TableHead key="name">{t("Name")}</TableHead>
+    ),
+    status: (
+      <SortableTaskHead key="status"
+        field="status"
+        label={t("Status")}
+        activeField={sortField}
+        direction={sortDirection}
+        onSort={sortTasksBy}
+      />
+    ),
+    progress: (
+      <TableHead key="progress" className={modern ? "text-center" : "hidden text-center @3xl:table-cell"}>{t("Goal progress")}</TableHead>
+    ),
+    id: (
+      <SortableTaskHead key="id"
+        field="id"
+        label="ID"
+        activeField={sortField}
+        direction={sortDirection}
+        className="font-mono"
+        onSort={sortTasksBy}
+      />
+    ),
+    description: (
+      <TableHead key="description" className="hidden @5xl:table-cell">{t("Description")}</TableHead>
+    ),
+    goal: (
+      <TableHead key="goal">{t("Goal")}</TableHead>
+    ),
+  };
+
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
       <TabsList className="mx-4 lg:mx-6">
@@ -970,25 +1017,7 @@ export default function TasksPage() {
                           aria-label={t("Select all tasks on this page")}
                         />
                       </TableHead>
-                      <SortableTaskHead
-                        field="id"
-                        label="ID"
-                        activeField={sortField}
-                        direction={sortDirection}
-                        className="font-mono"
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead>{t("Name")}</TableHead>
-                      <TableHead className="hidden @5xl:table-cell">{t("Description")}</TableHead>
-                      <TableHead>{t("Goal")}</TableHead>
-                      <SortableTaskHead
-                        field="status"
-                        label={t("Status")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead className="hidden text-center @3xl:table-cell">{t("Goal progress")}</TableHead>
+                      {columnOrder.map((column) => headings[column])}
                       <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
                         {t("Findings")} <span className="text-muted-foreground font-normal">{t("C/H/M/L")}</span>
                       </TableHead>
@@ -1228,6 +1257,55 @@ const TaskRow = React.memo(function TaskRow({
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
 }) {
+  const modern = useModernInterface();
+  const columnOrder = modern ? modernColumns : classicColumns;
+  const cells = {
+    name: (
+      <TableCell key="name" className="font-medium">
+        <div className="flex max-w-xs items-center gap-2">
+          <TaskNameEditor task={task} onRename={onRename} />
+          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
+          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label={t("Pinned")} />}
+        </div>
+      </TableCell>
+    ),
+    status: (
+      <TableCell key="status">
+        <StatusBadge domain="task" value={task.status} dot />
+      </TableCell>
+    ),
+    progress: (
+      <TableCell key="progress" className={modern ? "text-muted-foreground text-center text-sm tabular-nums" : "text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell"}>
+        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
+          modern ? t("{met}/{total} goals completed", { met: task.goals_met ?? 0, total: task.goals_total }) : `${task.goals_met}/${task.goals_total}`
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+    ),
+    id: (
+      <TableCell key="id">
+        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
+      </TableCell>
+    ),
+    description: (
+      <TableCell key="description" className="text-muted-foreground hidden max-w-40 @5xl:table-cell">
+        <Link
+          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
+          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={task.description}
+        >
+          {task.description}
+        </Link>
+      </TableCell>
+    ),
+    goal: (
+      <TableCell key="goal" className="text-muted-foreground max-w-40 truncate" title={task.goal}>
+        {task.goal}
+      </TableCell>
+    ),
+  };
+
   return (
     <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
       <TableCell>
@@ -1237,38 +1315,7 @@ const TaskRow = React.memo(function TaskRow({
           aria-label={t("Select task {id}", { id: task.id })}
         />
       </TableCell>
-      <TableCell>
-        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
-      </TableCell>
-      <TableCell className="font-medium">
-        <div className="flex max-w-xs items-center gap-2">
-          <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
-          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label={t("Pinned")} />}
-        </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground hidden max-w-40 @5xl:table-cell">
-        <Link
-          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
-          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={task.description}
-        >
-          {task.description}
-        </Link>
-      </TableCell>
-      <TableCell className="text-muted-foreground max-w-40 truncate" title={task.goal}>
-        {task.goal}
-      </TableCell>
-      <TableCell>
-        <StatusBadge domain="task" value={task.status} dot />
-      </TableCell>
-      <TableCell className="text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell">
-        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
-          `${task.goals_met}/${task.goals_total}`
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
+      {columnOrder.map((column) => cells[column])}
       <TableCell className="text-center text-xs tabular-nums">
         {(() => {
           const f = task.findings;
@@ -3291,7 +3338,7 @@ function CreateTaskSheet({
         className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
         <SheetHeader className="border-b p-6">
-          <SheetTitle>{t("New task")}</SheetTitle>
+          <div className="flex items-center gap-3"><SheetTitle>{t("New task")}</SheetTitle><InterfaceModeToggle /></div>
           <SheetDescription>{t("Fill in the test target and goal; advanced parameters can be expanded as needed.")}</SheetDescription>
         </SheetHeader>
 

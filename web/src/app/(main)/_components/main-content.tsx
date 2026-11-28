@@ -1,5 +1,7 @@
 "use client";
 
+import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
+
 import { type ReactNode, useEffect, useState } from "react";
 
 import { usePathname } from "next/navigation";
@@ -124,6 +126,7 @@ export function MainContent({ children }: { children: ReactNode }) {
             {version && (
               <span className="font-medium text-muted-foreground text-xs tabular-nums">{t("Version · {version}", { version })}</span>
             )}
+            <InterfaceModeToggle />
             <LayoutControls />
             <ThemeSwitcher />
             <AccountSwitcher users={[currentUser]} />

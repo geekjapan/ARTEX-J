@@ -1,5 +1,7 @@
 "use client";
 
+import { useModernInterface } from "@/lib/preferences/interface-mode";
+
 import * as React from "react";
 
 import {
@@ -352,13 +354,19 @@ function LLMProfileRow({
 // header, centered empty state, composer) with NO conversation created yet. The
 // conversation is created lazily on the first send (ChatGPT-style), then the
 // parent switches to the real ChatView.
+type ListState = "loading" | "ready" | "error";
+
 function DraftChat({
+  agentState,
+  profileState,
   agents,
   profiles,
   onStarted,
 }: {
   agents: Agent[];
   profiles: LLMProfile[];
+  agentState: ListState;
+  profileState: ListState;
   onStarted: (c: Conversation, pending?: { input?: string; attachments?: ChatAttachment[] }) => void;
 }) {
   const [agentKey, setAgentKey] = React.useState("");
@@ -406,9 +414,16 @@ function DraftChat({
     }
   }
 
+  const modern = useModernInterface();
+  const needsAgent = agentState === "ready" && agents.length > 0 && !agentKey;
+  const prompt = agentState === "loading" ? t("Loading conversation partners…")
+    : agentState === "error" ? t("Could not load conversation partners. Reload the page to retry.")
+    : agents.length === 0 ? t("No conversation partners are available.")
+    : needsAgent ? t("Select a conversation partner before entering a message.")
+    : !input.trim() ? t("Enter a message to enable Send.") : null;
   const agentPicker = (
     <Select value={agentKey} onValueChange={setAgentKey}>
-      <SelectTrigger className="w-full sm:w-40">
+      <SelectTrigger aria-required={modern || undefined} aria-describedby={modern ? "draft-requirements" : undefined} disabled={modern && agents.length === 0} className={cn("w-full sm:w-40", modern && needsAgent && "border-amber-600 dark:border-amber-400")}>
         <SelectValue placeholder={t("Select an agent…")} />
       </SelectTrigger>
       <SelectContent>
@@ -444,6 +459,7 @@ function DraftChat({
         {agent?.description && <p className="text-muted-foreground max-w-md text-xs">{agent.description}</p>}
       </div>
 
+      {modern && <p id="draft-requirements" role="status" className="px-2 text-sm text-muted-foreground">{prompt}</p>}
       <Composer
         value={input}
         onChange={setInput}
@@ -454,12 +470,15 @@ function DraftChat({
         onPickFiles={pickFiles}
         uploading={uploading}
       />
-      <LLMProfileRow
+      {modern && profileState === "loading" ? <p role="status" className="p-1 text-sm">{t("Checking model settings…")}</p>
+        : modern && profileState === "error" ? <p role="status" className="p-1 text-sm">{t("Model settings could not be retrieved.")}</p>
+        : modern && profiles.length === 0 ? <p role="status" className="p-1 text-sm text-amber-800 dark:text-amber-300">{t("No model profiles are registered.")}</p>
+        : <LLMProfileRow
         profiles={profiles}
         selected={llmProfileId}
         onChange={setLlmProfileId}
         disabled={sending || uploading}
-      />
+      />}
     </>
   );
 }
@@ -1043,6 +1062,8 @@ function AgentGroupHeader({
 }
 
 export default function ChatPage() {
+  const [agentState, setAgentState] = React.useState<ListState>("loading");
+  const [profileState, setProfileState] = React.useState<ListState>("loading");
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [convs, setConvs] = React.useState<Conversation[]>([]);
@@ -1093,16 +1114,11 @@ export default function ChatPage() {
   React.useEffect(() => {
     api
       .agents()
-      .then(setAgents)
-      .catch(() => {
-        /* Agent metadata is optional for rendering an existing conversation. */
-      });
-    api
-      .llmProfiles()
-      .then(setProfiles)
-      .catch(() => {
-        /* The conversation remains usable without profile labels. */
-      });
+      .then(items => { setAgents(items); setAgentState("ready"); })
+      .catch(() => setAgentState("error"));
+    api.llmProfiles()
+      .then(items => { setProfiles(items); setProfileState("ready"); })
+      .catch(() => setProfileState("error"));
   }, []);
 
   // One list poll supplies runtime state for all sidebar rows, including the
@@ -1539,6 +1555,8 @@ export default function ChatPage() {
             </div>
           ) : (
             <DraftChat
+              agentState={agentState}
+              profileState={profileState}
               agents={chatAgents}
               profiles={profiles}
               onStarted={(c, pending) => {

@@ -784,10 +784,10 @@ export const api = {
       total: r.total,
     })),
   tokenDaily: (days = 30) => get<DailyTokenBucket[]>(`/tokens/daily?days=${days}`).then(arr),
-  conversationTokens: () =>
-    get<ConvTokenSummary[]>("/tokens/conversations")
-      .then(arr)
-      .catch(() => [] as ConvTokenSummary[]),
+  conversationTokens: ({ reportErrors = false } = {}) => {
+    const result = get<ConvTokenSummary[]>("/tokens/conversations").then(arr);
+    return reportErrors ? result : result.catch(() => [] as ConvTokenSummary[]);
+  },
   explorationGraph: (task?: string) => get<{ nodes: TaskNode[]; edges: Edge[] }>(`/exploration/graph${tq(task)}`),
   // Broadcast board: exploration nodes paginated by creation order on the server (newest first by default).
   explorationNodes: (task: string, query: ExplorationNodeQuery = {}) => {
