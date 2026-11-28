@@ -58,6 +58,8 @@ import {
 } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
+import { useModernInterface } from "@/lib/preferences/interface-mode";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
@@ -987,6 +989,7 @@ function savedScopeText(company: Company): string {
 
 // Creating a company uses the same right-side drawer as tasks and LLM editing.
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
+  const modern = useModernInterface();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [scopeText, setScopeText] = React.useState("");
@@ -1036,9 +1039,12 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
       </SheetTrigger>
       <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[520px]! sm:max-w-[520px]!">
         <SheetHeader className="border-b p-6">
-          <SheetTitle>{t("Add company")}</SheetTitle>
+          <div className="flex flex-wrap items-center gap-3 pe-6">
+            <SheetTitle>{t("Add company")}</SheetTitle>
+            <InterfaceModeToggle />
+          </div>
           <SheetDescription>
-            {t(
+            {modern ? t("Enter a unique company name. You can add its asset scope later.") : t(
               "Configure the company and its asset scope. Keywords only serve as agent hints and do not automatically assign assets.",
             )}
           </SheetDescription>
@@ -1046,15 +1052,17 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
         <div className="flex-1 overflow-y-auto p-6">
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="cn-name">{t("Company name")}</FieldLabel>
+              <FieldLabel htmlFor="cn-name">{t("Company name")}{modern && <Badge variant="outline">{t("Required")}</Badge>}</FieldLabel>
               <Input
                 id="cn-name"
+                aria-required={modern || undefined}
+                className={modern && !name.trim() ? "border-amber-600 dark:border-amber-400" : undefined}
                 placeholder={t("e.g. Acme Corp (name must be unique)")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <ScopeTextEditor id="cn-scope" value={scopeText} onValueChange={setScopeText} parsed={parsedScope} />
+            <ScopeTextEditor label={modern ? t("Asset scope (optional)") : undefined} id="cn-scope" value={scopeText} onValueChange={setScopeText} parsed={parsedScope} />
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">

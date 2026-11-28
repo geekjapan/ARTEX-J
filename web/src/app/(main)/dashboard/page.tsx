@@ -1,5 +1,9 @@
 "use client";
 
+import "./modern-dashboard.css";
+
+import { useModernInterface } from "@/lib/preferences/interface-mode";
+
 import * as React from "react";
 
 import Link from "next/link";
@@ -9,6 +13,7 @@ import {
   ArrowUpRightIcon,
   BugIcon,
   ClockIcon,
+  LightbulbIcon,
   NetworkIcon,
   ShieldCheckIcon,
   TargetIcon,
@@ -18,30 +23,27 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
 import type {
   Activity,
-  Agent,
   ConvTokenSummary,
   Finding,
   InterceptPending,
   LLMProfile,
-  MCPServer,
   Settings,
-  SkillItem,
   Stats,
   Task,
-  TokenTotal,
-  Tool,
   TrafficExchange,
   UsageStats,
 } from "@/lib/types";
 import { formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { t } from "@/i18n";
+import { intlLocale, t } from "@/i18n";
 import { setVisibleInterval } from "@/lib/polling";
 import { useActiveCompany } from "@/stores/company/company-store";
 
@@ -125,28 +127,57 @@ function SectionTitle({
   );
 }
 
+type PollStatus = {
+  phase: "loading" | "ready" | "error";
+  updatedAt: number | null;
+};
+
+const initialPoll: PollStatus = { phase: "loading", updatedAt: null };
+
+function unavailableMessage(status: PollStatus) {
+  if (status.updatedAt !== null) return null;
+  return status.phase === "error" ? t("Unable to refresh. Retrying automatically.") : t("Waiting for data");
+}
+
+function DataCard({ unavailable, label, children, ...props }: React.ComponentProps<typeof Card> & {
+  unavailable: string | null;
+  label: string;
+}) {
+  if (!unavailable) return <Card {...props}>{children}</Card>;
+  return (
+    <Card className="gap-2 p-4">
+      <h3 className="text-sm font-medium">{label}</h3>
+      <p className="text-sm text-muted-foreground">{unavailable}</p>
+    </Card>
+  );
+}
+
 // ── page ─────────────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
   // The sidebar's company switcher narrows the finding-derived panels to that
   // company (server-side `company` filter). Undefined means all companies.
+  const modern = useModernInterface();
   const company = useActiveCompany();
+  const [tipsOpen, setTipsOpen] = React.useState(false);
   // data state
   const [tasks, setTasks] = React.useState<Task[]>([]);
+  const [taskPoll, setTaskPoll] = React.useState(initialPoll);
+  const [totalsPoll, setTotalsPoll] = React.useState({ ...initialPoll, company });
+  const [pendingPoll, setPendingPoll] = React.useState(initialPoll);
+  const [assetPoll, setAssetPoll] = React.useState(initialPoll);
+  const currentTotals = totalsPoll.company === company ? totalsPoll : initialPoll;
+  const tasksLoaded = taskPoll.updatedAt !== null;
   const [findings, setFindings] = React.useState<Finding[]>([]);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [settings, setSettings] = React.useState<Settings | null>(null);
   const [pending, setPending] = React.useState<InterceptPending[]>([]);
   const [activity, setActivity] = React.useState<Activity[]>([]);
-  const [tokens, setTokens] = React.useState<TokenTotal | null>(null);
   const [convTokens, setConvTokens] = React.useState<ConvTokenSummary[]>([]);
   const [usageStats, setUsageStats] = React.useState<UsageStats | null>(null);
   const [assetCounts, setAssetCounts] = React.useState<Record<string, number>>({});
   const [traffic, setTraffic] = React.useState<TrafficExchange[]>([]);
-  const [agents, setAgents] = React.useState<Agent[]>([]);
-  const [mcpServers, setMcpServers] = React.useState<MCPServer[]>([]);
-  const [skills, setSkills] = React.useState<SkillItem[]>([]);
-  const [tools, setTools] = React.useState<Tool[]>([]);
+  const [profileState, setProfileState] = React.useState<"loading" | "loaded" | "error">("loading");
   const [llmProfiles, setLLMProfiles] = React.useState<LLMProfile[]>([]);
 
   // The task list is the most expensive dashboard source. Poll it independently
@@ -166,8 +197,9 @@ export default function DashboardPage() {
           signature = nextSignature;
           setTasks(tr.tasks);
         }
+        setTaskPoll({ phase: "ready", updatedAt: Date.now() });
       } catch {
-        /* transient errors — next poll retries */
+        if (alive) setTaskPoll(prev => ({ ...prev, phase: "error" }));
       } finally {
         loading = false;
       }
@@ -180,6 +212,30 @@ export default function DashboardPage() {
     };
   }, []);
 
+  // Approval requests are global and must stay visible if another metric fails.
+  React.useEffect(() => {
+    let alive = true;
+    let loading = false;
+    const load = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const requests = await api.interceptPending();
+        if (alive) {
+          setPending(requests);
+          setPendingPoll({ phase: "ready", updatedAt: Date.now() });
+        }
+      } catch {
+        if (alive) setPendingPoll(prev => ({ ...prev, phase: "error" }));
+      } finally {
+        loading = false;
+      }
+    };
+    void load();
+    const stop = setVisibleInterval(load, 5000);
+    return () => { alive = false; stop(); };
+  }, []);
+
   // The remaining fast sources stay batched so one poll causes a single render.
   React.useEffect(() => {
     let alive = true;
@@ -188,25 +244,24 @@ export default function DashboardPage() {
       if (loading) return;
       loading = true;
       try {
-        const [findings, stats, settings, pending, activity, tokens, conversationTokens] = await Promise.all([
+        const [findings, stats, settings, activity, conversationTokens] = await Promise.all([
           api.findings(undefined, company),
           api.stats(),
           api.settings(),
-          api.interceptPending(),
           api.activity(undefined, { limit: 30 }),
-          api.tokenStats(),
-          api.conversationTokens(),
+          api.conversationTokens({ reportErrors: modern }),
         ]);
         if (!alive) return;
         setFindings(findings);
         setStats(stats);
         setSettings(settings);
-        setPending(pending);
         setActivity(activity.items);
-        setTokens(tokens.total ?? null);
         setConvTokens(conversationTokens);
+        setTotalsPoll({ phase: "ready", updatedAt: Date.now(), company });
       } catch {
-        // Preserve stale data and retry on the next interval.
+        if (alive) setTotalsPoll(prev => ({
+          phase: "error", updatedAt: prev.company === company ? prev.updatedAt : null, company,
+        }));
       } finally {
         loading = false;
       }
@@ -217,34 +272,54 @@ export default function DashboardPage() {
       alive = false;
       stopPolling();
     };
-  }, [company]);
+  }, [company, modern]);
+
+  // Read setup status independently of unrelated dashboard panels.
+  React.useEffect(() => {
+    let alive = true;
+    let busy = false;
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const profiles = await api.llmProfiles();
+        if (alive) {
+          setLLMProfiles(profiles);
+          setProfileState("loaded");
+        }
+      } catch {
+        if (alive) setProfileState("error");
+      } finally {
+        busy = false;
+      }
+    };
+    void load();
+    const stop = setVisibleInterval(load, 15000);
+    return () => { alive = false; stop(); };
+  }, []);
 
   // slow poll: traffic, assets, system-static (every 15s)
   React.useEffect(() => {
     let alive = true;
+    let loading = false;
     const load = async () => {
+      if (loading) return;
+      loading = true;
       try {
-        const [traf, counts, agentList, mcpList, skillList, toolList, profileList, usage] = await Promise.all([
+        const [traf, counts, usage] = await Promise.all([
           api.traffic(0, 50),
           api.assetCounts(),
-          api.agents(),
-          api.mcpServers(),
-          api.skills(),
-          api.tools(),
-          api.llmProfiles(),
           api.usageStats(365),
         ]);
         if (!alive) return;
         setTraffic(traf.exchanges ?? []);
         setAssetCounts(counts ?? {});
-        setAgents(agentList);
-        setMcpServers(mcpList);
-        setSkills(skillList);
-        setTools(toolList);
-        setLLMProfiles(profileList);
         setUsageStats(usage);
+        setAssetPoll({ phase: "ready", updatedAt: Date.now() });
       } catch {
-        /* transient errors */
+        if (alive) setAssetPoll(prev => ({ ...prev, phase: "error" }));
+      } finally {
+        loading = false;
       }
     };
     void load();
@@ -322,8 +397,8 @@ export default function DashboardPage() {
 
   // system
   const activeProfile = llmProfiles.find((p) => p.is_default);
-  const enabledTools = tools.filter((t) => t.enabled);
   const pendingCount = pending.length;
+  const hasPendingApprovals = pendingCount > 0 && pendingPoll.updatedAt !== null;
 
   // ── token stats per LLM profile ──────────────────────────────────────────
   // tasks whose llm_profile_id is null/undefined used the active default profile
@@ -490,22 +565,155 @@ export default function DashboardPage() {
     return "bg-blue-500/10 text-blue-400 border-blue-500/20";
   }
 
+  const running = tasksByStatus.running ?? 0;
+  const noTasks = tasksLoaded && tasks.length === 0;
+  const allDone = tasks.length > 0 && tasksByStatus.done === tasks.length;
+  const taskStatus = running ? "running" : allDone ? "done" : "all";
+  const taskAction = running
+    ? t("Check progress of {count} running tasks", { count: running })
+    : allDone ? t("View completed tasks") : t("Check task progress");
+
+  const missingKey = activeProfile && !activeProfile.api_key_hint && activeProfile.format !== "ollama";
+  const modelNeedsAttention = profileState === "error" || (profileState === "loaded" && (!activeProfile || missingKey));
+  const modelStatus = profileState === "loading" ? t("Checking model settings…")
+    : profileState === "error" ? t("Model settings could not be retrieved.")
+    : !llmProfiles.length ? t("No model profiles are registered.")
+    : missingKey ? t("No Key configured")
+    : activeProfile ? t("Default model: {model}", { model: activeProfile.model || activeProfile.name })
+    : t("Model profiles are registered, but no default is selected.");
+  const setupSummary = (
+    <div className="space-y-2 text-sm">
+      <p>{t("Administrator account: signed in")}</p>
+      <p role="status" className={cn(modelNeedsAttention && "font-medium text-amber-800 dark:text-amber-300")}>{modelStatus}</p>
+      <p className="text-muted-foreground">{t("Chat replies require a working model connection. Registration alone does not verify connectivity.")}</p>
+      {modelNeedsAttention && (
+        <Button asChild variant={hasPendingApprovals ? "outline" : "default"} className="min-h-11">
+          <Link href="/system/llm">{t("Open model settings")}</Link>
+        </Button>
+      )}
+    </div>
+  );
+
+  const taskUnavailable = modern ? unavailableMessage(taskPoll) : null;
+  const totalsUnavailable = modern ? unavailableMessage(currentTotals) : null;
+  const assetUnavailable = modern ? unavailableMessage(assetPoll) : null;
+  const tokenUnavailable = tokenVersion === "new" ? assetUnavailable : taskUnavailable || totalsUnavailable;
+  const refreshIssues = [
+    { label: t("Tasks"), status: taskPoll },
+    { label: t("Pending approvals"), status: pendingPoll },
+    { label: t("Dashboard totals"), status: currentTotals },
+    { label: t("Assets and usage"), status: assetPoll },
+  ].filter(({ status }) => status.phase !== "ready");
+
   // ── render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="flex flex-1 flex-col gap-4 pb-6">
+    <div data-modern-dashboard={modern || undefined} className="flex flex-1 flex-col gap-4 pb-6">
       {/* ── Header ── */}
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">{t("Overview")}</h1>
-          <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>
+          {modern && refreshIssues.length > 0 ? (
+            <ul role="status" className="mt-1 space-y-1 text-sm text-muted-foreground">
+              {refreshIssues.map(({ label, status }) => (
+                <li key={label}>
+                  <span className="font-medium">{label}</span>{" · "}
+                  {status.phase === "error" ? t("Unable to refresh. Retrying automatically.") : t("Waiting for data")}
+                  {status.updatedAt !== null && <>{" · "}{t("Last updated {time}", {
+                    time: new Date(status.updatedAt).toLocaleString(intlLocale),
+                  })}</>}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>}
         </div>
+        {modern && <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
+          <DialogTrigger asChild>
+            <Button variant="outline" className="min-h-11">
+              <LightbulbIcon aria-hidden="true" />{t("Dashboard tips")}
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader className="pe-8">
+              <DialogTitle>{t("Dashboard tips")}</DialogTitle>
+              <DialogDescription>{t("Choose what you want to check. You can reopen these tips from the dashboard.")}</DialogDescription>
+            </DialogHeader>
+            {[
+              { href: "/system/intercept", label: t("Review approval rules"), hint: t("See which operations need approval before they can proceed.") },
+              { href: `/function/tasks?status=${taskStatus}`, label: taskAction, hint: t("Read the status and completed goals for each task.") },
+              { href: "/function/findings", label: t("Review findings"), hint: t("Review recorded findings by task or asset.") },
+            ].map(({ href, label, hint }) => (
+              <DialogClose asChild key={href}>
+                <Link href={href} className="rounded-md border p-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="block font-medium">{label}</span>
+                  <span className="block text-sm text-muted-foreground">{hint}</span>
+                </Link>
+              </DialogClose>
+            ))}
+          </DialogContent>
+        </Dialog>}
       </div>
+
+      {modern && <>
+      {hasPendingApprovals && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 px-5 py-4">
+          <div>
+            <h2 className="font-semibold">{t("Pending approvals ({count})", { count: pendingCount })}</h2>
+            <p className="text-sm text-muted-foreground">{t("Review the requests waiting for a decision.")}</p>
+          </div>
+          <Button asChild className="min-h-11">
+            <Link href="/system/intercept/approvals">{t("Review {count} pending approvals", { count: pendingCount })}</Link>
+          </Button>
+        </section>
+      )}
+      {modelNeedsAttention && (
+        <section className="space-y-2 rounded-md border p-4" aria-labelledby="dashboard-setup">
+          <h2 id="dashboard-setup" className="font-semibold">{t("ARTEX setup status")}</h2>
+          {setupSummary}
+        </section>
+      )}
+      <Card>
+        <CardHeader>
+          <h2 id="dashboard-actions" className="text-base font-semibold">{t("What would you like to check?")}</h2>
+          {noTasks && (
+            <p className="text-sm text-muted-foreground">{t("No tasks yet. Progress will appear here.")}</p>
+          )}
+        </CardHeader>
+        <CardContent>
+          <nav aria-labelledby="dashboard-actions" className="grid gap-2 sm:flex sm:flex-wrap">
+            <Button asChild variant={hasPendingApprovals || modelNeedsAttention ? "outline" : "default"} className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
+              <Link href={noTasks ? "/system/intercept" : `/function/tasks?status=${taskStatus}`}>
+                {noTasks ? <ShieldCheckIcon aria-hidden="true" /> : <TargetIcon aria-hidden="true" />}
+                {noTasks ? t("Review approval rules") : taskAction}
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
+              <Link href="/function/findings">
+                <BugIcon aria-hidden="true" />
+                {t("Review findings")}
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
+              <Link href="/function/assets">
+                <NetworkIcon aria-hidden="true" />
+                {t("Browse registered assets")}
+              </Link>
+            </Button>
+          </nav>
+        </CardContent>
+      </Card>
+      {!modelNeedsAttention && (
+        <details className="rounded-md border px-4">
+          <summary className="cursor-pointer py-3 text-sm font-medium">{t("ARTEX setup status")}</summary>
+          <div className="pb-3">{setupSummary}</div>
+        </details>
+      )}
+      </>}
 
       {/* ── Row 1: 5 stat cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {/* Active tasks */}
-        <Card className="gap-1">
+        <DataCard label={t("Active tasks")} unavailable={taskUnavailable} className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <TargetIcon className="size-3" /> {t("Active tasks")}
@@ -517,7 +725,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]">
             {(tasksByStatus.running ?? 0) > 0 && (
-              <span className="text-blue-400">{t("Exploring {count}", { count: tasksByStatus.running })}</span>
+              modern ? <Link href="/function/tasks?status=running" className="text-primary underline">{t("Running tasks ({count})", { count: running })}</Link> : <span className="text-blue-400">{t("Exploring {count}", { count: running })}</span>
             )}
             {(tasksByStatus.paused ?? 0) > 0 && (
               <span className="text-amber-400">{t("Paused {count}", { count: tasksByStatus.paused })}</span>
@@ -527,15 +735,15 @@ export default function DashboardPage() {
             )}
             {tasks.length === 0 && <span className="text-muted-foreground">{t("No tasks")}</span>}
           </CardContent>
-        </Card>
+        </DataCard>
 
         {/* Confirmed findings */}
-        <Card className="gap-1">
+        <DataCard label={t("Confirmed findings")} unavailable={totalsUnavailable} className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <BugIcon className="size-3" /> {t("Confirmed findings")}
             </div>
-            <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>
+            {modern ? <Link href="/function/findings" aria-label={t("Confirmed findings ({count})", { count: findings.length })} className="w-fit text-2xl font-semibold tabular-nums underline-offset-4 hover:underline">{findings.length}</Link> : <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>}
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2.5 text-[10px]">
             <span className="text-rose-500">{t("Critical {count}", { count: findingsBySev.critical })}</span>
@@ -543,10 +751,10 @@ export default function DashboardPage() {
             <span className="text-amber-400">{t("Medium {count}", { count: findingsBySev.medium })}</span>
             <span className="text-slate-400">{t("Low {count}", { count: findingsBySev.low })}</span>
           </CardContent>
-        </Card>
+        </DataCard>
 
         {/* Asset nodes */}
-        <Card className="gap-1">
+        <DataCard label={t("Asset nodes")} unavailable={assetUnavailable} className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <NetworkIcon className="size-3" /> {t("Asset nodes")}
@@ -554,10 +762,10 @@ export default function DashboardPage() {
             <div className="text-2xl font-semibold tabular-nums">{totalAssets}</div>
           </CardHeader>
           <CardContent className="text-[10px] text-muted-foreground">{t("Shared across tasks")}</CardContent>
-        </Card>
+        </DataCard>
 
         {/* Traffic exchanges */}
-        <Card className="gap-1">
+        <DataCard label={t("Traffic exchanges")} unavailable={assetUnavailable} className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <ActivityIcon className="size-3" /> {t("Traffic exchanges")}
@@ -565,7 +773,7 @@ export default function DashboardPage() {
             <div className="text-2xl font-semibold tabular-nums">{traffic.length}</div>
           </CardHeader>
           <CardContent className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            {settings?.traffic_capture ? (
+            {totalsUnavailable ? <span>{totalsUnavailable}</span> : settings?.traffic_capture ? (
               <>
                 <LiveDot />
                 <span>{t("Recording")}</span>
@@ -576,10 +784,10 @@ export default function DashboardPage() {
               </Link>
             )}
           </CardContent>
-        </Card>
+        </DataCard>
 
         {/* LLM usage */}
-        <Card className="gap-1">
+        <DataCard label={t("Token usage")} unavailable={tokenUnavailable} className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <ZapIcon className="size-3" /> {t("Token usage")}
@@ -595,7 +803,7 @@ export default function DashboardPage() {
               output: formatTokens(displayedTokens.output),
             })}
           </CardContent>
-        </Card>
+        </DataCard>
       </div>
 
       {/* ── Row 2: LLM token usage ── */}
@@ -616,6 +824,7 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   key={v}
+                  aria-pressed={tokenVersion === v}
                   onClick={() => setTokenVersion(v)}
                   title={
                     v === "new"
@@ -669,7 +878,7 @@ export default function DashboardPage() {
                     tokenTab === resolvedKey
                       ? "bg-foreground text-background"
                       : "bg-muted/30 text-muted-foreground hover:text-foreground",
-                    !hasData && "opacity-40",
+                    !modern && !hasData && "opacity-40",
                   )}
                 >
                   {p.name}
@@ -692,6 +901,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Body: metrics left + bar chart right */}
+        {tokenUnavailable ? <p className="text-sm text-muted-foreground">{tokenUnavailable}</p> : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
           {/* Left: key metrics */}
           <div className="flex flex-col gap-4">
@@ -770,7 +980,7 @@ export default function DashboardPage() {
 
           {/* Right: daily bar chart */}
           <div className="flex min-h-0 flex-col">
-            <div className="mb-2 flex items-center justify-between">
+            <div className={cn("mb-2 flex items-center justify-between", modern && "flex-wrap gap-2")}>
               <div className="flex gap-3 text-[9px] text-muted-foreground">
                 {(["input", "output", "cacheRead"] as const).map((k) => (
                   <span key={k} className="flex items-center gap-1">
@@ -795,6 +1005,7 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     key={days}
+                    aria-pressed={tokenDays === days}
                     onClick={() => setTokenDays(days)}
                     className={cn(
                       "rounded px-2.5 py-0.5 text-[9px] font-medium transition-colors",
@@ -860,12 +1071,13 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+        )}
       </Card>
 
       {/* ── Row 3: Activity feed | Findings ── */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Activity feed */}
-        <Card className="p-4">
+        <DataCard label={t("Activity feed")} unavailable={totalsUnavailable} className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <ActivityIcon className="size-3.5 text-muted-foreground" />
@@ -924,10 +1136,10 @@ export default function DashboardPage() {
               ))
             )}
           </div>
-        </Card>
+        </DataCard>
 
         {/* Findings */}
-        <Card className="p-4">
+        <DataCard label={t("Findings")} unavailable={totalsUnavailable} className="p-4">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-xs font-semibold">
               <BugIcon className="size-3.5 text-muted-foreground" />
@@ -968,11 +1180,11 @@ export default function DashboardPage() {
               ))
             )}
           </div>
-        </Card>
+        </DataCard>
       </div>
 
       {/* ── Row 4: Task table ── */}
-      <Card className="overflow-hidden p-0">
+      <DataCard label={t("Tasks")} unavailable={taskUnavailable} className="overflow-hidden p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold">
             <ClockIcon className="size-3.5 text-muted-foreground" />
@@ -1057,12 +1269,12 @@ export default function DashboardPage() {
             )}
           </tbody>
         </table>
-      </Card>
+      </DataCard>
 
       {/* ── Row 5: Asset distribution | Traffic status codes | Interception & pending approvals ── */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         {/* Asset distribution */}
-        <Card className="p-4">
+        <DataCard label={t("Asset distribution")} unavailable={assetUnavailable} className="p-4">
           <SectionTitle icon={NetworkIcon} sub={t("By type")}>
             {t("Asset distribution")}
           </SectionTitle>
@@ -1091,10 +1303,10 @@ export default function DashboardPage() {
           <div className="mt-3 border-t pt-3 text-[10px] text-muted-foreground">
             {t("{count} nodes in total", { count: totalAssets })}
           </div>
-        </Card>
+        </DataCard>
 
         {/* Traffic status codes */}
-        <Card className="p-4">
+        <DataCard label={t("Traffic status codes")} unavailable={assetUnavailable} className="p-4">
           <SectionTitle icon={ActivityIcon} sub={t("{count} requests", { count: traffic.length })}>
             {t("Traffic status codes")}
           </SectionTitle>
@@ -1143,10 +1355,10 @@ export default function DashboardPage() {
               </div>
             </>
           )}
-        </Card>
+        </DataCard>
 
         {/* System status & pending approvals */}
-        <Card className="p-4">
+        <DataCard label={t("System status")} unavailable={totalsUnavailable} className="p-4">
           <SectionTitle icon={ShieldCheckIcon}>{t("System status")}</SectionTitle>
 
           <div className="flex flex-col gap-2">
@@ -1199,7 +1411,7 @@ export default function DashboardPage() {
           </div>
 
           {/* pending approvals */}
-          {pendingCount > 0 && (
+          {hasPendingApprovals && (
             <div className="mt-3">
               <div className="mb-1.5 text-[10px] font-medium text-amber-400">
                 {t("Pending approvals ({count})", { count: pendingCount })}
@@ -1230,13 +1442,13 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {pendingCount === 0 && (
+          {(!modern || pendingPoll.updatedAt !== null) && pendingCount === 0 && (
             <div className="mt-3 rounded-lg border bg-muted/10 px-3 py-3 text-center text-[10px] text-muted-foreground">
               <ShieldCheckIcon className="mx-auto mb-1 size-4 text-emerald-500/50" />
               {t("No pending interception approvals")}
             </div>
           )}
-        </Card>
+        </DataCard>
       </div>
     </div>
   );

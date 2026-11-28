@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")" && pwd)
+root=$(git -C "$scripts" rev-parse --show-toplevel)
+feature=${1:-mode}
+case "$feature" in mode|tips|progress) ;; *) echo "Usage: verify [mode|tips|progress]" >&2; exit 2;; esac
+evidence_root=${ARTEX_EVIDENCE_DIR:-/data/workspace/artex-verification}
+mkdir -p "$evidence_root"
+evidence=$(mktemp -d "$(cd "$evidence_root" && pwd)/$feature.XXXXXXXX")
+scratch=$(mktemp -d)
+pid=
+cleanup() {
+  if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+echo "Evidence: $evidence"
+git -C "$root" rev-parse HEAD > "$evidence/revision.txt"
+git -C "$root" status --short -- web > "$evidence/working-tree.txt"
+mkdir "$scratch/web"
+# Copy tracked and new source files, including pending edits. Ignore builds,
+# dependencies, .env files and other ignored local state.
+(cd "$root/web" && git ls-files -co --exclude-standard -z | tar --null -T - -cf -) | tar -C "$scratch/web" -xf -
+cd "$scratch/web"
+npm ci --no-audit --no-fund > "$evidence/install.log" 2>&1
+NEXT_PUBLIC_MOCK=1 NEXT_TELEMETRY_DISABLED=1 npm run build:static > "$evidence/build.log" 2>&1
+npm install --prefix "$scratch/browser" --no-audit --no-fund playwright-core@1.65.1 >> "$evidence/install.log" 2>&1
+python3 -u -m http.server 0 --bind 127.0.0.1 --directory out > "$evidence/http.log" 2>&1 &
+pid=$!
+for ((i=0; i<100; i++)); do
+  port=$(sed -n 's/^Serving HTTP on 127.0.0.1 port \([0-9]*\).*/\1/p' "$evidence/http.log")
+  [[ -n "$port" ]] && break
+  kill -0 "$pid"
+  sleep .1
+done
+[[ -n "$port" ]]
+node "$scripts/drive.cjs" "$scratch/browser/node_modules/playwright-core" "http://127.0.0.1:$port" "$feature" "$evidence"

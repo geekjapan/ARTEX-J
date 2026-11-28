@@ -1,0 +1,50 @@
+/* Shared cards keep their classic styling outside the modern work home. */
+[data-modern-dashboard] :is(.text-\[8px\], .text-\[9px\], .text-\[10px\], .text-\[11px\]) {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+[data-modern-dashboard] .recharts-cartesian-axis-tick text {
+  font-size: 0.75rem;
+}
+
+[data-modern-dashboard] {
+  --status-blue: var(--color-blue-800);
+  --status-cyan: var(--color-cyan-800);
+  --status-green: var(--color-emerald-800);
+  --status-amber: var(--color-amber-800);
+  --status-red: var(--color-red-800);
+  --status-rose: var(--color-rose-800);
+  --status-violet: var(--color-violet-800);
+  --status-slate: var(--color-slate-700);
+}
+
+.dark [data-modern-dashboard] {
+  --status-blue: var(--color-blue-300);
+  --status-cyan: var(--color-cyan-300);
+  --status-green: var(--color-emerald-300);
+  --status-amber: var(--color-amber-300);
+  --status-red: var(--color-red-300);
+  --status-rose: var(--color-rose-300);
+  --status-violet: var(--color-violet-300);
+  --status-slate: var(--color-slate-300);
+}
+
+[data-modern-dashboard] .text-blue-400 { color: var(--status-blue); }
+[data-modern-dashboard] .text-cyan-400 { color: var(--status-cyan); }
+[data-modern-dashboard] :is(.text-emerald-400, .text-emerald-500) { color: var(--status-green); }
+[data-modern-dashboard] :is(.text-amber-400, .text-amber-500) { color: var(--status-amber); }
+[data-modern-dashboard] .text-red-400 { color: var(--status-red); }
+[data-modern-dashboard] .text-rose-500 { color: var(--status-rose); }
+[data-modern-dashboard] .text-violet-400 { color: var(--status-violet); }
+[data-modern-dashboard] .text-slate-400 { color: var(--status-slate); }
+
+[data-modern-dashboard] :is(button, a) {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+[data-modern-dashboard] a:not([data-slot="button"], .flex) {
+  display: inline-flex;
+  align-items: center;
+}
