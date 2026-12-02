@@ -1,4 +1,8 @@
 {
+  "Output language": "Ngôn ngữ đầu ra",
+  "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Ngôn ngữ của báo cáo, bản tóm tắt và câu trả lời trò chuyện do agent tạo ra, cũng như của thông báo và nhãn trạng thái từ máy chủ. Áp dụng cho toàn bộ máy chủ, được ưu tiên hơn ARTEX_LANG và tệp cấu hình, và có hiệu lực từ lượt agent tiếp theo. Ngôn ngữ giao diện là lựa chọn riêng theo từng trình duyệt trong mục Tùy chọn.",
+  "Output language set to {language}": "Đã đặt ngôn ngữ đầu ra thành {language}",
+  "Output language unavailable": "Không lấy được ngôn ngữ đầu ra",
   "- removed": "- đã xóa",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = luồng bị đứt sẽ chuyển thẳng sang lần chạy lại ý định ở lớp ngoài",
   "-1 = hand the empty response through as-is": "-1 = chuyển tiếp phản hồi trống nguyên trạng",

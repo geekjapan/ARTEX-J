@@ -1,4 +1,8 @@
 {
+  "Output language": "Idioma de saída",
+  "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Idioma dos relatórios, resumos e respostas de chat gerados pelos agentes, e das mensagens e rótulos de status do servidor. Vale para todo o servidor, tem precedência sobre ARTEX_LANG e o arquivo de configuração e passa a valer a partir do próximo turno do agente. O idioma da interface é uma escolha separada, por navegador, em Preferências.",
+  "Output language set to {language}": "Idioma de saída definido como {language}",
+  "Output language unavailable": "Idioma de saída indisponível",
   "- removed": "- removido",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = um stream interrompido vai direto para a nova execução externa da intenção",
   "-1 = hand the empty response through as-is": "-1 = repassar a resposta vazia como está",

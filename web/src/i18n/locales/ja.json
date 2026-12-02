@@ -1,4 +1,8 @@
 {
+  "Output language": "出力言語",
+  "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "エージェントが生成するレポート・要約・チャット応答と、サーバーのメッセージやステータス表示の言語です。サーバー全体に適用され、ARTEX_LANG と設定ファイルより優先され、次のエージェントターンから反映されます。画面の表示言語はこれとは別で、環境設定からブラウザごとに選択します。",
+  "Output language set to {language}": "出力言語を{language}に設定しました",
+  "Output language unavailable": "出力言語を取得できません",
   "No tasks yet. Progress will appear here.": "まだタスクはありません。進捗はここに表示されます。",
   "Open model settings": "モデル設定を開く",
   "Review {count} pending approvals": "承認待ちの{count}件を確認",

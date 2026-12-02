@@ -1,4 +1,8 @@
 {
+  "Output language": "输出语言",
+  "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "智能体生成的报告、摘要和聊天回复，以及服务器消息和状态标签所使用的语言。对整个服务器生效，优先于 ARTEX_LANG 和配置文件，并从下一个智能体回合开始生效。界面语言是另一项设置，在偏好设置中按浏览器选择。",
+  "Output language set to {language}": "输出语言已设置为 {language}",
+  "Output language unavailable": "无法获取输出语言",
   "No tasks yet. Progress will appear here.": "暂无任务。进度将在此处显示。",
   "Open model settings": "打开模型设置",
   "Review {count} pending approvals": "查看 {count} 条待审批请求",

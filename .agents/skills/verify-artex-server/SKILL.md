@@ -41,7 +41,7 @@ The `no LLM provider configured` line matters. This server launches autonomous a
 
 ## Drive
 
-Run `scripts/verify setup`, `scripts/verify login` or `scripts/verify traffic`. Each one launches, doctors, drives and cleans up, and exits nonzero on any missing control, wrong status or wrong stored value. A sub-feature the journey can recover from is recorded under `failures` in `result-<phase>.json` and the rest is still driven. The run fails all the same. The journeys use the Japanese accessible names of the classic interface (the default) in a clean `ja-JP` browser context. They follow the routes a user takes: the root URL, the forms, the sidebar account menu, the system settings switch.
+Run `scripts/verify setup`, `scripts/verify login`, `scripts/verify traffic` or `scripts/verify language`. Each one launches, doctors, drives and cleans up, and exits nonzero on any missing control, wrong status or wrong stored value. A sub-feature the journey can recover from is recorded under `failures` in `result-<phase>.json` and the rest is still driven. The run fails all the same. The journeys use the Japanese accessible names of the classic interface (the default) in a clean `ja-JP` browser context. They follow the routes a user takes: the root URL, the forms, the sidebar account menu, the system settings switch.
 
 The helper generates the setup token, the administrator password and the database password for each run and passes them to the driver. Use the [feature map](features/README.md) to see which entry points a journey covers and which it leaves out.
 
@@ -77,4 +77,4 @@ After a run, confirm `result.json`, the last screenshot and nonempty `trace-*.zi
 
 ## Helpers
 
-`scripts/verify <setup|login|traffic>` is the entry point and the only thing you run. It invokes the executable driver as `scripts/drive.cjs "$playwright_core_dir" "$origin" <phase> "$evidence_dir"`, with `ARTEX_VERIFY_*` variables carrying the run's version string, secrets, `psql` URL, proxy address and loopback target. The driver cannot run on its own because the wrapper allocates all of those together.
+`scripts/verify <setup|login|traffic|language>` is the entry point and the only thing you run. It invokes the executable driver as `scripts/drive.cjs "$playwright_core_dir" "$origin" <phase> "$evidence_dir"`, with `ARTEX_VERIFY_*` variables carrying the run's version string, secrets, `psql` URL, proxy address and loopback target. The driver cannot run on its own because the wrapper allocates all of those together.
