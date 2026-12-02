@@ -2480,6 +2480,7 @@
   "Tokens": "トークン",
   "Tombstoned": "破棄",
   "Too many assets; the {kinds} levels are hidden (their counts still roll up into the parents). Narrow with the filters or the filter box to see the full hierarchy.": "資産が多すぎるため、{kinds} の階層は非表示にしています（件数は親に集計されます）。フィルターまたは絞り込みボックスで範囲を絞ると、階層全体を表示できます。",
+  "Too many login attempts. Try again in {seconds} seconds": "ログイン試行回数が多すぎます。{seconds} 秒後に再試行してください",
   "Tool": "ツール",
   "Tool \"{key}\" saved": "ツール「{key}」を保存しました",
   "tool call ({count})": "ツール呼び出し({count})",

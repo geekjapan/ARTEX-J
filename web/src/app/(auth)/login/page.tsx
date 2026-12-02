@@ -12,9 +12,21 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { preferredLandingPage } from "@/lib/preferences/interface-mode";
+
+// Only a 401 means a wrong password. A rate limit (429) gets its wait time, a
+// network failure or an unavailable backend (502-504) says so, and anything
+// else (e.g. 403: no password set yet) shows the server's own text.
+function loginErrorMessage(err: unknown): string {
+  if (!(err instanceof ApiError) || err.status >= 502) return t("Unable to connect to the backend service");
+  if (err.status === 401) return t("Incorrect username or password");
+  // The body reads "Too many login attempts, try again in N seconds".
+  const seconds = err.status === 429 ? err.message.match(/\d+/)?.[0] : undefined;
+  if (seconds) return t("Too many login attempts. Try again in {seconds} seconds", { seconds });
+  return err.message;
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -73,8 +85,8 @@ export default function LoginPage() {
       const { token } = await api.login("ARTEX", password);
       auth.setToken(token);
       window.location.replace(preferredLandingPage());
-    } catch {
-      setError(t("Incorrect username or password"));
+    } catch (err) {
+      setError(loginErrorMessage(err));
     } finally {
       setLoading(false);
     }

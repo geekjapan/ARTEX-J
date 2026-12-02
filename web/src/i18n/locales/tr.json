@@ -2486,6 +2486,7 @@
   "Tokens": "Token'lar",
   "Tombstoned": "Kaldırıldı",
   "Too many assets; the {kinds} levels are hidden (their counts still roll up into the parents). Narrow with the filters or the filter box to see the full hierarchy.": "Varlık sayısı çok fazla; {kinds} düzeyleri gizlendi (sayıları yine de üst düzeylere eklenir). Hiyerarşinin tamamını görmek için süzgeçlerle veya süzme kutusuyla daraltın.",
+  "Too many login attempts. Try again in {seconds} seconds": "Çok fazla giriş denemesi. {seconds} saniye sonra tekrar deneyin",
   "Tool": "Araç",
   "Tool \"{key}\" saved": "\"{key}\" aracı kaydedildi",
   "tool call ({count})": "araç çağrısı ({count})",
