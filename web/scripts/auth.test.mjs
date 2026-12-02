@@ -42,3 +42,47 @@ test("the route-guard cookie is a marker and never carries the session token", (
   assert.ok(document.cookie.startsWith("artex_token=1;"), document.cookie);
   assert.ok(!document.cookie.includes("synthetic"), document.cookie);
 });
+
+// http() from api.ts against a backend that answers 401 to everything.
+function apiAnswering401() {
+  const storage = new Map([["artex_token", "synthetic-session"]]);
+  const window = { location: { protocol: "http:", href: "/current" } };
+  const exports = {};
+  const apiOutput = ts.transpileModule(readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInNewContext(apiOutput, {
+    exports,
+    window,
+    document: { cookie: "" },
+    localStorage: { getItem: (k) => storage.get(k) ?? null, removeItem: (k) => storage.delete(k) },
+    require(name) {
+      if (name === "@/lib/mock/enabled") return { MOCK: false };
+      if (name === "@/lib/mock/handler") return { mockHandle: () => assert.fail("unexpected mock request") };
+      if (name === "@/lib/sse") return { SSEStream: class {} };
+      if (name === "@/i18n") return { t: (key) => key };
+      throw new Error("Unexpected import: " + name);
+    },
+    fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: "server says no" }) }),
+  });
+  return { api: exports.api, storage, window };
+}
+
+test("a wrong password (401 from /auth/*) reaches the form and keeps the page and session", async () => {
+  const { api, storage, window } = apiAnswering401();
+  for (const call of [() => api.login("ARTEX", "wrong"), () => api.changePassword("wrong", "new-password-123")]) {
+    await assert.rejects(
+      call,
+      (err) => err.name === "ApiError" && err.status === 401 && err.message === "server says no",
+    );
+    assert.equal(window.location.href, "/current");
+    assert.equal(storage.get("artex_token"), "synthetic-session");
+  }
+});
+
+test("a 401 from any other route clears the session and goes to /login", async () => {
+  const { api, storage, window } = apiAnswering401();
+  await assert.rejects(() => api.tasks(), /Unauthorized/);
+  assert.equal(window.location.href, "/login");
+  assert.equal(storage.has("artex_token"), false);
+});

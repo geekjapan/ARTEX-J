@@ -158,7 +158,10 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers as Record<string, string> | undefined),
     },
   });
-  if (r.status === 401) {
+  // /auth/* answers 401 for a wrong password (login, change-password), so only
+  // a 401 from the other routes means the session expired; the auth forms get
+  // the ApiError below and show it in place.
+  if (r.status === 401 && !path.startsWith("/auth/")) {
     if (typeof window !== "undefined") {
       localStorage.removeItem("artex_token");
       document.cookie = `artex_token=; path=/; max-age=0; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
