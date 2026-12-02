@@ -602,7 +602,8 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, authErrPasswordEmpty)
 		return
 	}
-	// 403, not 401: the frontend treats any 401 as an expired session and redirects to /login.
+	// 403, not 401: to the frontend a 401 is a wrong password or an expired session
+	// (http() in web/src/lib/api.ts), and a bad setup token is neither.
 	if !s.checkSetupToken(req.SetupToken) {
 		writeErr(w, 403, authErrSetupTokenInvalid)
 		return

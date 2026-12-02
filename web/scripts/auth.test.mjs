@@ -43,10 +43,12 @@ test("the route-guard cookie is a marker and never carries the session token", (
   assert.ok(!document.cookie.includes("synthetic"), document.cookie);
 });
 
-// http() from api.ts against a backend that answers 401 to everything.
-function apiAnswering401() {
+// api.ts against a backend whose /auth/* routes answer 401 (a wrong password, or on
+// change-password also a dead session) and whose other routes follow sessionAlive.
+function apiAgainst({ sessionAlive }) {
   const storage = new Map([["artex_token", "synthetic-session"]]);
   const window = { location: { protocol: "http:", href: "/current" } };
+  const requests = [];
   const exports = {};
   const apiOutput = ts.transpileModule(readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -63,25 +65,41 @@ function apiAnswering401() {
       if (name === "@/i18n") return { t: (key) => key };
       throw new Error("Unexpected import: " + name);
     },
-    fetch: async () => ({ ok: false, status: 401, json: async () => ({ error: "server says no" }) }),
+    fetch: async (url) => {
+      requests.push(url);
+      if (url.startsWith("/api/auth/") || !sessionAlive)
+        return { ok: false, status: 401, json: async () => ({ error: "server says no" }) };
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
   });
-  return { api: exports.api, storage, window };
+  return { api: exports.api, storage, window, requests };
 }
+const refused = (err) => err.name === "ApiError" && err.status === 401 && err.message === "server says no";
 
 test("a wrong password (401 from /auth/*) reaches the form and keeps the page and session", async () => {
-  const { api, storage, window } = apiAnswering401();
+  const { api, storage, window } = apiAgainst({ sessionAlive: true });
   for (const call of [() => api.login("ARTEX", "wrong"), () => api.changePassword("wrong", "new-password-123")]) {
-    await assert.rejects(
-      call,
-      (err) => err.name === "ApiError" && err.status === 401 && err.message === "server says no",
-    );
+    await assert.rejects(call, refused);
     assert.equal(window.location.href, "/current");
     assert.equal(storage.get("artex_token"), "synthetic-session");
   }
 });
 
+test("a failed sign-in asks the backend nothing else", async () => {
+  const { api, requests } = apiAgainst({ sessionAlive: false });
+  await assert.rejects(() => api.login("ARTEX", "wrong"), refused);
+  assert.deepEqual(requests, ["/api/auth/login"]);
+});
+
+test("change-password on a dead session still reports the error, then signs out", async () => {
+  const { api, storage, window } = apiAgainst({ sessionAlive: false });
+  await assert.rejects(() => api.changePassword("right", "new-password-123"), refused);
+  assert.equal(window.location.href, "/login");
+  assert.equal(storage.has("artex_token"), false);
+});
+
 test("a 401 from any other route clears the session and goes to /login", async () => {
-  const { api, storage, window } = apiAnswering401();
+  const { api, storage, window } = apiAgainst({ sessionAlive: false });
   await assert.rejects(() => api.tasks(), /Unauthorized/);
   assert.equal(window.location.href, "/login");
   assert.equal(storage.has("artex_token"), false);

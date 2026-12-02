@@ -158,9 +158,10 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers as Record<string, string> | undefined),
     },
   });
-  // /auth/* answers 401 for a wrong password (login, change-password), so only
-  // a 401 from the other routes means the session expired; the auth forms get
-  // the ApiError below and show it in place.
+  // /auth/* answers 401 for a wrong password (login, change-password), so a
+  // 401 there does not end the session by itself: the auth forms get the
+  // ApiError below and show it in place. A 401 from any other route means the
+  // session expired.
   if (r.status === 401 && !path.startsWith("/auth/")) {
     if (typeof window !== "undefined") {
       localStorage.removeItem("artex_token");
@@ -316,6 +317,11 @@ export const api = {
     post<{ ok: boolean; token?: string }>("/auth/change-password", {
       old_password: oldPassword,
       new_password: newPassword,
+    }).catch(async (err) => {
+      // This 401 is a wrong current password or a dead session, and the status does not say which.
+      // An authenticated route does: http() signs out on its 401. Only that side effect matters here.
+      if (err instanceof ApiError && err.status === 401) await get("/intercept/pending").catch(() => undefined);
+      throw err;
     }),
 
   // ---- tasks ----
