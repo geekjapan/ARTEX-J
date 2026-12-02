@@ -1,5 +1,5 @@
 # ARTEX network detection - Suricata rules
-# Repo:  https://github.com/jiwoochris/artex-global
+# Repo:  https://github.com/geekjapan/ARTEX-J
 
 # Index & how-to-test: detections/suricata/README.md
 #
@@ -20,4 +20,4 @@
 #  - The audit-control marker is an operator-side log artifact, not target-facing traffic -
 #    detect it with ../sigma/artex_guard_audit_framing.yml instead.
 
-alert http any any -> any any (msg:"ARTEX worker WebFetch User-Agent (norma)"; flow:established,to_server; http.user_agent; content:"norma/"; startswith; fast_pattern; classtype:attempted-recon; reference:url,github.com/jiwoochris/artex-global/tree/main/detections/suricata; metadata:created_at 2026_10_07; sid:1000003; rev:1;)
+alert http any any -> any any (msg:"ARTEX worker WebFetch User-Agent (norma)"; flow:established,to_server; http.user_agent; content:"norma/"; startswith; fast_pattern; classtype:attempted-recon; reference:url,github.com/geekjapan/ARTEX-J/tree/main/detections/suricata; metadata:created_at 2026_10_07; sid:1000003; rev:1;)

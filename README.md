@@ -42,7 +42,7 @@ The UI and generated output default to English, and **can be switched to Japanes
 
 ---
 
-> **This repository ([geekjapan/ARTEX-J](https://github.com/geekjapan/ARTEX-J), `artex-global`) is a localized edition of [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX), the English continuation of the Chinese open-source project ARTEX by Autumn-27 (AGPL-3.0), adapted so that users and teams worldwide can adopt it as-is.** English is the source language for prompts and documentation. Japanese is the only supported translation for the UI and generated output. See ["Why a global edition"](#why-a-global-edition) below for the rationale.
+> **This repository ([geekjapan/ARTEX-J](https://github.com/geekjapan/ARTEX-J), `artex-global`) is a localized edition of [BaaRai/ARTEX](https://github.com/BaaRai/ARTEX), the English continuation of the Chinese open-source project ARTEX by Autumn-27 (AGPL-3.0), adapted so that users and teams worldwide can adopt it as-is.** English is the source language for prompts and documentation. The web UI ships translations for Japanese, Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese; generated output supports English and Japanese only. See ["Why a global edition"](#why-a-global-edition) below for the rationale.
 
 ARTEX is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around
 a scanner: a planner splits a goal into intents, workers execute them with real tools, and the
