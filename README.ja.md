@@ -4,7 +4,7 @@
 
 **LLM マルチエージェントが駆動する自律型ペネトレーションテストシステム**（Go バックエンド + Next.js フロントエンド）
 
-UI と生成される出力はデフォルトで英語です。この 2 つは別々に設定します。**UI の言語はブラウザごとの選択**（歯車アイコン → 環境設定 → 言語）で、サーバーには影響しません。**エージェントが生成するレポート・要約・チャット応答の言語はサーバー全体の設定**（`en` または `ja`）です。既定値は `ARTEX_LANG` か設定ファイルの `language` で指定し、実行中に変える場合は `PUT /api/settings` に `{"output_language": "ja"}` を送ります（こちらが優先され、再起動は不要です）。現時点では Web UI にこの設定を変える画面はありません。
+UI と生成される出力はデフォルトで英語です。この 2 つは別々に設定します。**UI の言語はブラウザごとの選択**（歯車アイコン → 環境設定 → 言語）で、サーバーには影響しません。**エージェントが生成するレポート・要約・チャット応答の言語はサーバー全体の設定**（`en` または `ja`）です。既定値は `ARTEX_LANG` か設定ファイルの `language` で指定し、実行中に変える場合は「システム → システム設定 → 出力言語」で選ぶか、`PUT /api/settings` に `{"output_language": "ja"}` を送ります（こちらが優先され、再起動は不要です）。
 
 
 [![ci](https://github.com/geekjapan/ARTEX-J/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/ci.yml) [![detections](https://github.com/geekjapan/ARTEX-J/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/detections.yml) [![web](https://github.com/geekjapan/ARTEX-J/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
@@ -31,7 +31,7 @@ UI と生成される出力はデフォルトで英語です。この 2 つは�
 
 ARTEX は、LLM が駆動する複数のエージェントが自律的にペネトレーションテストを進めるシステムです。エージェントは **自分で目標を分解し、実際のツールを実行し、発見した資産と脆弱性をグラフに積み上げていきます。** Go の単一バイナリに Next.js フロントエンドが埋め込まれており、すべてのデータは PostgreSQL に保存されます。
 
-> **言語方針。** 原文は英語です。Web UI は複数言語の翻訳を同梱し、サーバーメッセージと生成出力は英語と日本語のみに対応します。UI の言語はブラウザごとに、出力言語はサーバー設定（`ARTEX_LANG`、設定ファイルの `language`、`PUT /api/settings` の `output_language`）で選択します。
+> **言語方針。** 原文は英語です。Web UI は複数言語の翻訳を同梱し、サーバーメッセージと生成出力は英語と日本語のみに対応します。UI の言語はブラウザごとに、出力言語はサーバー設定（システム設定の「出力言語」、`ARTEX_LANG`、設定ファイルの `language`）で選択します。
 
 ---
 

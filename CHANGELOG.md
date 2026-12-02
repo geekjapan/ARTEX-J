@@ -17,6 +17,7 @@ The entries in this section record the changes that the ARTEX global edition (`a
 - English is the source language for prompts, application strings, and documentation. Server messages and generated output support English and Japanese only; the web UI also keeps the upstream Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese dictionaries.
 - Consolidated core contributor and maintainer documents into canonical English files. Retired Korean, Chinese, and Spanish documentation variants and updated internal links.
 - Added Japanese application strings, date formatting, agent output directives, and `README.ja.md`.
+- Added an Output language control to System Settings. It sets the server-wide `output_language` (English or Japanese) for agent-generated reports, summaries, chat replies and server messages, which previously could be changed at runtime only through `PUT /api/settings`. The interface language stays a separate per-browser preference.
 
 #### Fixed
 
