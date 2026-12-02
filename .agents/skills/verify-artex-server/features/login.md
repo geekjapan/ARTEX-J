@@ -28,7 +28,6 @@ Run `scripts/verify login` from the skill directory. It performs the setup, rest
 
 ## Gotchas
 
-- **Known failure, `login-wrong-password`.** As of commit `bc9ea7f` the message never appears. The server answers 401 and the page then reloads `/login` as it does for an expired session, which empties the password field and unticks the terms. The journey records this sub-feature as failed, accepts the terms again through the checkbox, proves the remaining sub-features and exits nonzero. Keep the assertion. When the product is fixed the journey passes unchanged, and this entry should be removed.
 - **ログイン** stays disabled until a password is typed and the terms are accepted. The checkbox can also be ticked directly. This journey takes the dialog path because that is where the scroll gate lives.
 - The terms dialog scrolls inside itself. Put the pointer over its text before using the wheel, or the page scrolls instead.
 - The username field is fixed to `ARTEX` and read-only.
