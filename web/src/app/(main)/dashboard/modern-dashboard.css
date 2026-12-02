@@ -30,14 +30,30 @@
   --status-slate: var(--color-slate-300);
 }
 
-[data-modern-dashboard] .text-blue-400 { color: var(--status-blue); }
-[data-modern-dashboard] .text-cyan-400 { color: var(--status-cyan); }
-[data-modern-dashboard] :is(.text-emerald-400, .text-emerald-500) { color: var(--status-green); }
-[data-modern-dashboard] :is(.text-amber-400, .text-amber-500) { color: var(--status-amber); }
-[data-modern-dashboard] .text-red-400 { color: var(--status-red); }
-[data-modern-dashboard] .text-rose-500 { color: var(--status-rose); }
-[data-modern-dashboard] .text-violet-400 { color: var(--status-violet); }
-[data-modern-dashboard] .text-slate-400 { color: var(--status-slate); }
+[data-modern-dashboard] .text-blue-400 {
+  color: var(--status-blue);
+}
+[data-modern-dashboard] .text-cyan-400 {
+  color: var(--status-cyan);
+}
+[data-modern-dashboard] :is(.text-emerald-400, .text-emerald-500) {
+  color: var(--status-green);
+}
+[data-modern-dashboard] :is(.text-amber-400, .text-amber-500) {
+  color: var(--status-amber);
+}
+[data-modern-dashboard] .text-red-400 {
+  color: var(--status-red);
+}
+[data-modern-dashboard] .text-rose-500 {
+  color: var(--status-rose);
+}
+[data-modern-dashboard] .text-violet-400 {
+  color: var(--status-violet);
+}
+[data-modern-dashboard] .text-slate-400 {
+  color: var(--status-slate);
+}
 
 [data-modern-dashboard] :is(button, a) {
   min-height: 2.75rem;
