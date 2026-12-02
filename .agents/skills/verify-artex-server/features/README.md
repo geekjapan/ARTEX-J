@@ -1,6 +1,6 @@
 # ARTEX server verification map
 
-This directory is the maintained source for verifying user-facing behavior that needs the real server: authentication, values stored in PostgreSQL and the recording proxy. Read this index, then use the matching feature file as the recipe. Screen-only behavior that the frontend mock can show belongs to [`verify-artex`](../../verify-artex/features/README.md).
+This directory is the maintained source for verifying user-facing behavior that needs the real server: authentication, values stored in PostgreSQL and the recording proxy. Read this index, then use the matching feature file as the recipe. Screen-only behavior that the frontend mock can show belongs to the map at `.agents/skills/verify-artex/features/README.md` from the repository root.
 
 ## Baseline
 
@@ -20,7 +20,7 @@ This directory is the maintained source for verifying user-facing behavior that 
 | Journey | User-facing entry points | Command argument |
 |---|---|---|
 | [First-run administrator setup](setup.md) | Root URL on a fresh database, `/setup` form | setup |
-| [Sign in and sign out](login.md) | Root URL after setup, `/login` form, terms dialog and checkbox, sidebar account menu | login |
+| [Sign in and sign out](login.md) | Root URL after setup, `/login` form, terms dialog, sidebar account menu | login |
 | [Traffic capture and the recording proxy](traffic.md) | System settings capture switch, Traffic page, a client sent through the proxy | traffic |
 | [Output language](language.md) | System settings output language control | language |
 
