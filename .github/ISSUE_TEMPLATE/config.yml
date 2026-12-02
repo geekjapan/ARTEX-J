@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/jiwoochris/artex-global/security/policy
+    url: https://github.com/geekjapan/ARTEX-J/security/policy
     about: Do not file security vulnerabilities as public issues. Follow the private process in SECURITY.md.
   - name: Authorized use and legal notice
-    url: https://github.com/jiwoochris/artex-global#read-first-authorized-use-and-legal-notice
+    url: https://github.com/geekjapan/ARTEX-J#read-first-authorized-use-and-legal-notice
     about: Use ARTEX only against targets you own or are authorized to test, or in a local isolated environment. Read README.md before use.

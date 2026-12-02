@@ -7,18 +7,18 @@ the global (multilingual) edition. Contribution scope, legal responsibility, and
 [CONTRIBUTING.md](CONTRIBUTING.md); user-facing guidance lives in [README.md](README.md).
 This document therefore focuses solely on **how that policy is actually enforced**.
 
-English is the source language for documentation, prompts, and application strings. Japanese is the only supported translation. Preserve upstream behavior and attribution while applying that policy.
+English is the source language for documentation, prompts, and application strings. The web UI ships translations for Japanese, Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese; server messages and agent-generated output support English and Japanese only. Preserve upstream behavior and attribution while applying that policy.
 
 ## 1. Localization structure
 
 - Agent prompt bodies and seed instructions are maintained in English.
 - `langDirective()` in `agent/prompt.go` selects English or Japanese output for each role.
-- UI strings live in `web/messages/en.json` and `web/messages/ja.json` with identical keys.
-- Server messages use the same supported languages, with English as the default.
+- UI strings use the English source text as the `t()` key. Translations live in `web/src/i18n/locales/<locale>.json` (see [`web/src/i18n/README.md`](web/src/i18n/README.md)).
+- Server messages support English and Japanese, with English as the default.
 
 ## 2. Preserve technical evidence
 
-Preserve commands, payloads, URLs, identifiers, protocol fields, and raw evidence where translating them would alter their meaning. Translate human-readable instructions and messages into English, then provide Japanese application translations. Use Git history and upstream references for provenance rather than retaining unsupported language copies.
+Preserve commands, payloads, URLs, identifiers, protocol fields, and raw evidence where translating them would alter their meaning. Translate human-readable instructions and messages into English, then provide the Japanese server-side translations and the UI dictionary entries. Use Git history and upstream references for provenance rather than retaining unsupported language copies.
 
 
 ## 3. The upstream tracking base
@@ -64,9 +64,9 @@ git log --name-status --oneline d003372..upstream/main
 
 Apply these rules when classifying a change.
 
-- Preserve Go and frontend behavior, then translate newly introduced human-readable strings into English and Japanese.
+- Preserve Go and frontend behavior, then translate newly introduced human-readable server strings into English and Japanese.
 - Keep agent prompt bodies in English and preserve tool names, schemas, protocol fields, and execution constraints.
-- Add new UI strings under identical keys in `web/messages/en.json` and `web/messages/ja.json`.
+- Add new UI strings with the English source text as the `t()` key, and add an entry for that key to every dictionary under `web/src/i18n/locales/`.
 - If an upstream change alters a detection indicator, update the rules, the ATT&CK layer, and `detections/indicators/artex_indicators.csv`. Examples include audit markers in `guard/guard.go`, the deny list in `db/db.go`, and ports in `cmd/artex/main.go`.
 
 ### 4.3 Apply
@@ -76,28 +76,14 @@ Apply changes feature by feature and run the checks below after translating each
 
 ## 5. Translation-symmetry and drift checks
 
-After applying an upstream change or doing translation work, verify the following three things.
+After applying an upstream change or doing translation work, verify the following.
 
-### 5.1 English and Japanese message symmetry
+### 5.1 UI dictionary parity
 
-The two catalogs must have identical leaf keys. Run this check from the repository root.
+English source text is the key, so there is no English catalog. Every dictionary under `web/src/i18n/locales/` must contain every key used by a literal `t()` call and every key present in any other dictionary, with a non-empty value and the same `{name}` placeholders as the key. Run this check from the repository root.
 
 ```bash
-python3 - <<'PYCODE'
-import json
-
-def keys(value, prefix=''):
-    if isinstance(value, dict):
-        return {key for name, child in value.items() for key in keys(child, prefix + '/' + name)}
-    if isinstance(value, list):
-        return {key for index, child in enumerate(value) for key in keys(child, prefix + '/' + str(index))}
-    return {prefix}
-
-with open('web/messages/en.json') as source, open('web/messages/ja.json') as translation:
-    difference = keys(json.load(source)) ^ keys(json.load(translation))
-print('Catalog key differences:', sorted(difference))
-raise SystemExit(bool(difference))
-PYCODE
+(cd web && npm ci && npm run test:i18n)
 ```
 
 ### 5.2 Check prompt and server localization
@@ -198,7 +184,7 @@ reverts.
 ### 8.1 Check the repository's CI status by specifying the repository
 
 This repository is a fork of upstream ARTEX, so the local `git remote` has both `origin`
-(jiwoochris/artex-global) and `upstream` (Autumn-27/ARTEX) registered (see section 3). In this state, if
+(geekjapan/ARTEX-J) and `upstream` (Autumn-27/ARTEX) registered (see section 3). In this state, if
 you do not specify a repository in a `gh` command, `gh` **picks the upstream repository as the
 default** and shows you run results from upstream, which does not have our workflows. You can then see
 upstream CI green and **mistakenly think our CI passed**, or judge our workflows (`ci.yml`,
@@ -207,8 +193,8 @@ upstream CI green and **mistakenly think our CI passed**, or judge our workflows
 So when checking CI, always name the repository explicitly.
 
 ```bash
-gh run list -R jiwoochris/artex-global --workflow ci.yml --limit 5
-gh run list -R jiwoochris/artex-global --workflow detections.yml --limit 5
+gh run list -R geekjapan/ARTEX-J --workflow ci.yml --limit 5
+gh run list -R geekjapan/ARTEX-J --workflow detections.yml --limit 5
 ```
 
 Once set, you can make `gh` default to our repository even when you omit `-R`. Note, however, that
@@ -216,8 +202,8 @@ this setting is a **local gh setting** and is not committed to the repository, s
 again on a new machine or a new checkout.
 
 ```bash
-gh repo set-default jiwoochris/artex-global
-gh repo set-default --view   # check that jiwoochris/artex-global shows up
+gh repo set-default geekjapan/ARTEX-J
+gh repo set-default --view   # check that geekjapan/ARTEX-J shows up
 ```
 
 ### 8.2 Check external links in documents with GET, like a browser
@@ -295,7 +281,7 @@ The workflow is split into five jobs.
 - **release.** Gathers all zips, generates a `SHA256SUMS` checksum file, and creates a GitHub Release
   with the zips and the checksum attached.
 - **docker.** Takes the linux binaries cross-compiled by binaries, builds a multi-architecture
-  (amd64/arm64) image, and pushes it to GitHub Container Registry as `ghcr.io/jiwoochris/artex-global`
+  (amd64/arm64) image, and pushes it to GitHub Container Registry as `ghcr.io/geekjapan/artex-j`
   with the release tag and `latest`. It logs in with the workflow's built-in `GITHUB_TOKEN` (job
   permission `packages: write`), so no extra secrets are needed.
 
@@ -320,7 +306,7 @@ current repository structure by reproducing the binaries job locally.
 
 ### 9.4 The Docker image namespace
 
-Images are published to `ghcr.io/jiwoochris/artex-global`, a namespace this fork owns, and
+Images are published to `ghcr.io/geekjapan/artex-j`, a namespace this fork owns, and
 `docker-compose.yml` pulls that image (decided 2026-10-11, `work/DECISIONS-FOR-JIWOO.md`, item 8).
 Upstream's `autumn27/artex` has been taken down from Docker Hub and this fork has no push access to
 it, so it is no longer used. A GHCR package may be created as private on its first publish, so after

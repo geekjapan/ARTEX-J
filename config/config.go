@@ -37,7 +37,8 @@ type Config struct {
 }
 
 // SupportedLanguages lists the user-facing output languages artex-global can
-// switch between. Agent output, UI strings and backend messages all key off these.
+// switch between. Agent output and backend messages key off these; the web UI
+// has its own locale list in web/src/i18n.
 var SupportedLanguages = []string{"en", "ja"}
 
 // DefaultLanguage is the out-of-box user-facing language when nothing is

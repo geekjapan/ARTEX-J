@@ -155,7 +155,7 @@ description: |
     signature; tune the count and window to your own baseline. On its own this leg is low signal
     and earns weight only inside the correlation below.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
+    - https://github.com/geekjapan/ARTEX-J/blob/main/docs/defense-en.md
 author: artex-global defense guide (generic template)
 date: 2026-10-07
 tags:
@@ -184,7 +184,7 @@ description: |
     correlation below. Extend the marker list to your own probe corpus and WAF categories; it is
     a coarse proxy for the broader "adapts requests to responses" behaviour the guide describes.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
+    - https://github.com/geekjapan/ARTEX-J/blob/main/docs/defense-en.md
 author: artex-global defense guide (generic template)
 date: 2026-10-07
 tags:
@@ -216,7 +216,7 @@ description: |
     often expose weaker identity-verification endpoints than the main service and belong here
     too. This leg is broad by design and is only meaningful inside the correlation below.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
+    - https://github.com/geekjapan/ARTEX-J/blob/main/docs/defense-en.md
 author: artex-global defense guide (generic template)
 date: 2026-10-07
 tags:
@@ -253,7 +253,7 @@ description: |
     session identifier if you have one) and tune the window to your baseline. If three legs are
     too strict and miss cases, relax to any two of the three.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
+    - https://github.com/geekjapan/ARTEX-J/blob/main/docs/defense-en.md
 author: artex-global defense guide (generic template)
 date: 2026-10-07
 tags:
@@ -376,7 +376,7 @@ To actually file: report a security incident through [Boho Nara](https://www.boh
 
 - Upstream project: [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX) (AGPL-3.0 · currently unreachable, checked 2026-10). This document is the defensive material of its global-edition repository.
 - The top-level [README security and misuse warning, scope of use, and legal notice](../README.md).
-- This edition supports English and Japanese. Where Korean jurisdiction applies and personal data is involved, Korean law (the Network Act and the Personal Information Protection Act) applies. Unauthorized testing is a crime in most jurisdictions regardless — always secure written authorization and an agreed scope first.
+- This edition's generated output supports English and Japanese. Where Korean jurisdiction applies and personal data is involved, Korean law (the Network Act and the Personal Information Protection Act) applies. Unauthorized testing is a crime in most jurisdictions regardless — always secure written authorization and an agreed scope first.
 - Standard references for general web-security hardening: [OWASP Top 10](https://owasp.org/www-project-top-ten/), [OWASP ASVS (Application Security Verification Standard)](https://owasp.org/www-project-application-security-verification-standard/), [OWASP API Security Top 10](https://api-security.owasp.org/).
 
 > This guide is continually expanded to support defense and detection capability. Suggestions for additional detection rules or hardening items are welcome as repository issues.
