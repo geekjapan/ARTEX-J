@@ -28,7 +28,10 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
+import { formatTokens } from "@/lib/format";
+import { setVisibleInterval } from "@/lib/polling";
 import type {
   Activity,
   ConvTokenSummary,
@@ -41,10 +44,7 @@ import type {
   TrafficExchange,
   UsageStats,
 } from "@/lib/types";
-import { formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { intlLocale, t } from "@/i18n";
-import { setVisibleInterval } from "@/lib/polling";
 import { useActiveCompany } from "@/stores/company/company-store";
 
 // ── chart constants ───────────────────────────────────────────────────────────
@@ -1394,7 +1394,9 @@ export default function DashboardPage() {
               </div>
               {settings && !settings.traffic_capture && (
                 <p className="mt-1.5 text-[10px] leading-relaxed text-amber-500">
-                  {t("Traffic capture is off: findings stay recorded, but captured HTTP traffic is required for provable findings.")}{" "}
+                  {t(
+                    "Traffic capture is off: findings stay recorded, but captured HTTP traffic is required for provable findings.",
+                  )}{" "}
                   <Link href="/system/settings" className="underline">
                     {t("Enable in settings")}
                   </Link>

@@ -134,7 +134,9 @@ function ModernSetup() {
       <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
         <div className="w-full max-w-md space-y-6 py-6">
           <div className="space-y-4 text-center">
-            <h1 className="text-2xl font-medium tracking-tight">{unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}</h1>
+            <h1 className="text-2xl font-medium tracking-tight">
+              {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
+            </h1>
             <p className="mx-auto max-w-xl text-muted-foreground">
               {unavailable
                 ? t(
@@ -230,7 +232,11 @@ function ModernSetup() {
               >
                 {loading ? t("Saving...") : t("Set password and sign in")}
               </Button>
-
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                {t(
+                  "Traffic capture is off by default. Enable it in System settings after setup if you need provable HTTP findings — captured traffic is required for findings to prove goals.",
+                )}
+              </p>
             </form>
           )}
         </div>
