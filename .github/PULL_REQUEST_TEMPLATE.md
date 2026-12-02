@@ -21,7 +21,7 @@
 ## Localization
 
 - [ ] English is the canonical source and fallback language.
-- [ ] User-facing strings have matching keys in `web/messages/en.json` and `web/messages/ja.json`.
+- [ ] User-facing strings use the English source text as the `t()` key and have entries in every dictionary under `web/src/i18n/locales/`.
 - [ ] Commands, payloads, code, URLs, and original evidence retain their meaning.
 
 ## Authorized use

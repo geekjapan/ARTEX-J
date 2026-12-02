@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ## ARTEX global edition (this fork)
 
-The entries in this section record the changes that the ARTEX global edition (`artex-global`, [geekjapan/ARTEX-J](https://github.com/geekjapan/ARTEX-J)) adds on top of the upstream repository. Upstream release history and authorship remain available in Git history and the [upstream repository](https://github.com/BaaRai/ARTEX); the upstream entries follow this section. Earlier entries below describe the language policy at the time of each release. The current policy supports English and Japanese only.
+The entries in this section record the changes that the ARTEX global edition (`artex-global`, [geekjapan/ARTEX-J](https://github.com/geekjapan/ARTEX-J)) adds on top of the upstream repository. Upstream release history and authorship remain available in Git history and the [upstream repository](https://github.com/BaaRai/ARTEX); the upstream entries follow this section. Earlier entries below describe the language policy at the time of each release. Under the current policy, the web UI ships translations for Japanese, Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese, and server messages and generated output support English and Japanese only.
 
 ### Unreleased (fork)
 
@@ -14,7 +14,7 @@ The entries in this section record the changes that the ARTEX global edition (`a
 
 #### Localization (i18n)
 
-- English is the source language for prompts, application strings, and documentation. Japanese is the only supported translation.
+- English is the source language for prompts, application strings, and documentation. Server messages and generated output support English and Japanese only; the web UI also keeps the upstream Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese dictionaries.
 - Consolidated core contributor and maintainer documents into canonical English files. Retired Korean, Chinese, and Spanish documentation variants and updated internal links.
 - Added Japanese application strings, date formatting, agent output directives, and `README.ja.md`.
 - Added an Output language control to System Settings. It sets the server-wide `output_language` (English or Japanese) for agent-generated reports, summaries, chat replies and server messages, which previously could be changed at runtime only through `PUT /api/settings`. The interface language stays a separate per-browser preference.

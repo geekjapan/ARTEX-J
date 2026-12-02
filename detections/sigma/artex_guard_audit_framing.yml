@@ -9,8 +9,8 @@ description: |
     host and forensic indicator, not a target-side signal. The second keyword is the legacy
     hyphen form older builds wrote, kept so historical logs still match.
 references:
-    - https://github.com/jiwoochris/artex-global/blob/main/docs/defense-en.md
-    - https://github.com/jiwoochris/artex-global
+    - https://github.com/geekjapan/ARTEX-J/blob/main/docs/defense-en.md
+    - https://github.com/geekjapan/ARTEX-J
 author: artex-global defense guide
 date: 2026-10-05
 tags:

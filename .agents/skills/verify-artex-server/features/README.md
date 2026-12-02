@@ -24,6 +24,4 @@ This directory is the maintained source for verifying user-facing behavior that 
 | [Traffic capture and the recording proxy](traffic.md) | System settings capture switch, Traffic page, a client sent through the proxy | traffic |
 | [Output language](language.md) | System settings output language control | language |
 
-`login` currently exits nonzero: its wrong-password sub-feature fails on a product defect described in its Gotchas, and the other sub-features are still driven and recorded in `result-login.json`.
-
 A passing journey proves only its mapped behavior. Creating a task launches autonomous agents, so task launch, agent runs and model calls need a configured model and an authorized target, and they are outside this map. Notifications, chat bridges, the modern interface, password change, the Docker image and non-loopback deployments also require independent evidence.
