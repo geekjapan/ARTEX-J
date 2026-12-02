@@ -65,14 +65,14 @@ user who runs it. This repository is provided "AS IS."
 
 ## Localization policy
 
-English is the source language for documentation, agent prompts, and application strings. Japanese is the only supported translation. The default language is English.
+English is the source language for documentation, agent prompts, and application strings. The default language is English. The web UI ships translations for Japanese, Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese. Server messages and agent-generated output support English and Japanese only.
 
 - Maintain agent instructions in English in `agent/promptcatalog.go` and the `agent_prompts` seed.
 - Use the English source text as the UI message key in `t()`. Add each new string to every dictionary under `web/src/i18n/locales/`.
 - Keep server messages and agent-generated findings, summaries, reports, and chat replies consistent with the selected English or Japanese language.
 - Preserve commands, payloads, code, URLs, identifiers, and raw evidence exactly where translation would change their meaning.
 - `langDirective()` in `agent/prompt.go` instructs the model to use the selected output language. Model compliance depends on its capabilities and context. Verify output with the configured model rather than assuming the directive guarantees compliance.
-- Preserve upstream attribution and technical behavior when translating source material. Unsupported language catalogs and duplicate documentation are not maintained.
+- Preserve upstream attribution and technical behavior when translating source material. Server-side message catalogs exist only for English and Japanese, and documentation is maintained in English with a Japanese README. Other catalogs and duplicate documentation are not maintained.
 - Follow [the maintainer guide](MAINTAINING.md) when applying upstream changes and checking localization.
 
 ---

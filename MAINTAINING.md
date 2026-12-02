@@ -7,18 +7,18 @@ the global (multilingual) edition. Contribution scope, legal responsibility, and
 [CONTRIBUTING.md](CONTRIBUTING.md); user-facing guidance lives in [README.md](README.md).
 This document therefore focuses solely on **how that policy is actually enforced**.
 
-English is the source language for documentation, prompts, and application strings. Japanese is the only supported translation. Preserve upstream behavior and attribution while applying that policy.
+English is the source language for documentation, prompts, and application strings. The web UI ships translations for Japanese, Turkish, Brazilian Portuguese, Simplified Chinese, and Vietnamese; server messages and agent-generated output support English and Japanese only. Preserve upstream behavior and attribution while applying that policy.
 
 ## 1. Localization structure
 
 - Agent prompt bodies and seed instructions are maintained in English.
 - `langDirective()` in `agent/prompt.go` selects English or Japanese output for each role.
 - UI strings use the English source text as the `t()` key. Translations live in `web/src/i18n/locales/<locale>.json` (see [`web/src/i18n/README.md`](web/src/i18n/README.md)).
-- Server messages use the same supported languages, with English as the default.
+- Server messages support English and Japanese, with English as the default.
 
 ## 2. Preserve technical evidence
 
-Preserve commands, payloads, URLs, identifiers, protocol fields, and raw evidence where translating them would alter their meaning. Translate human-readable instructions and messages into English, then provide Japanese application translations. Use Git history and upstream references for provenance rather than retaining unsupported language copies.
+Preserve commands, payloads, URLs, identifiers, protocol fields, and raw evidence where translating them would alter their meaning. Translate human-readable instructions and messages into English, then provide the Japanese server-side translations and the UI dictionary entries. Use Git history and upstream references for provenance rather than retaining unsupported language copies.
 
 
 ## 3. The upstream tracking base
@@ -64,7 +64,7 @@ git log --name-status --oneline d003372..upstream/main
 
 Apply these rules when classifying a change.
 
-- Preserve Go and frontend behavior, then translate newly introduced human-readable strings into English and Japanese.
+- Preserve Go and frontend behavior, then translate newly introduced human-readable server strings into English and Japanese.
 - Keep agent prompt bodies in English and preserve tool names, schemas, protocol fields, and execution constraints.
 - Add new UI strings with the English source text as the `t()` key, and add an entry for that key to every dictionary under `web/src/i18n/locales/`.
 - If an upstream change alters a detection indicator, update the rules, the ATT&CK layer, and `detections/indicators/artex_indicators.csv`. Examples include audit markers in `guard/guard.go`, the deny list in `db/db.go`, and ports in `cmd/artex/main.go`.
@@ -76,14 +76,14 @@ Apply changes feature by feature and run the checks below after translating each
 
 ## 5. Translation-symmetry and drift checks
 
-After applying an upstream change or doing translation work, verify the following three things.
+After applying an upstream change or doing translation work, verify the following.
 
 ### 5.1 UI dictionary parity
 
 English source text is the key, so there is no English catalog. Every dictionary under `web/src/i18n/locales/` must contain every key used by a literal `t()` call and every key present in any other dictionary, with a non-empty value and the same `{name}` placeholders as the key. Run this check from the repository root.
 
 ```bash
-cd web && npm ci && npm run test:i18n
+(cd web && npm ci && npm run test:i18n)
 ```
 
 ### 5.2 Check prompt and server localization
