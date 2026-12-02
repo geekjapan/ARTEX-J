@@ -92,7 +92,7 @@ presets.unshift({ label: "Default", value: "default", primary: defaultPrimary })
 
 const generatedBlock = `// --- generated:themePresets:start ---
 
-export const THEME_PRESET_OPTIONS = ${JSON.stringify(presets, null, 2)} as const;
+export const THEME_PRESET_OPTIONS = ${JSON.stringify(presets, null, 2).replace('"label": "Default"', '"label": t("Default")')} as const;
 
 export const THEME_PRESET_VALUES = THEME_PRESET_OPTIONS.map((p) => p.value);
 
