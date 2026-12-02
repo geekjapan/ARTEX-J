@@ -68,7 +68,7 @@ user who runs it. This repository is provided "AS IS."
 English is the source language for documentation, agent prompts, and application strings. Japanese is the only supported translation. The default language is English.
 
 - Maintain agent instructions in English in `agent/promptcatalog.go` and the `agent_prompts` seed.
-- Keep UI message keys identical in `web/messages/en.json` and `web/messages/ja.json`. Add each new string to both catalogs.
+- Use the English source text as the UI message key in `t()`. Add each new string to every dictionary under `web/src/i18n/locales/`.
 - Keep server messages and agent-generated findings, summaries, reports, and chat replies consistent with the selected English or Japanese language.
 - Preserve commands, payloads, code, URLs, identifiers, and raw evidence exactly where translation would change their meaning.
 - `langDirective()` in `agent/prompt.go` instructs the model to use the selected output language. Model compliance depends on its capabilities and context. Verify output with the configured model rather than assuming the directive guarantees compliance.

@@ -13,7 +13,7 @@ English is the source language for documentation, prompts, and application strin
 
 - Agent prompt bodies and seed instructions are maintained in English.
 - `langDirective()` in `agent/prompt.go` selects English or Japanese output for each role.
-- UI strings live in `web/messages/en.json` and `web/messages/ja.json` with identical keys.
+- UI strings use the English source text as the `t()` key. Translations live in `web/src/i18n/locales/<locale>.json` (see [`web/src/i18n/README.md`](web/src/i18n/README.md)).
 - Server messages use the same supported languages, with English as the default.
 
 ## 2. Preserve technical evidence
@@ -66,7 +66,7 @@ Apply these rules when classifying a change.
 
 - Preserve Go and frontend behavior, then translate newly introduced human-readable strings into English and Japanese.
 - Keep agent prompt bodies in English and preserve tool names, schemas, protocol fields, and execution constraints.
-- Add new UI strings under identical keys in `web/messages/en.json` and `web/messages/ja.json`.
+- Add new UI strings with the English source text as the `t()` key, and add an entry for that key to every dictionary under `web/src/i18n/locales/`.
 - If an upstream change alters a detection indicator, update the rules, the ATT&CK layer, and `detections/indicators/artex_indicators.csv`. Examples include audit markers in `guard/guard.go`, the deny list in `db/db.go`, and ports in `cmd/artex/main.go`.
 
 ### 4.3 Apply
@@ -78,26 +78,12 @@ Apply changes feature by feature and run the checks below after translating each
 
 After applying an upstream change or doing translation work, verify the following three things.
 
-### 5.1 English and Japanese message symmetry
+### 5.1 UI dictionary parity
 
-The two catalogs must have identical leaf keys. Run this check from the repository root.
+English source text is the key, so there is no English catalog. Every dictionary under `web/src/i18n/locales/` must contain every key used by a literal `t()` call and every key present in any other dictionary, with a non-empty value and the same `{name}` placeholders as the key. Run this check from the repository root.
 
 ```bash
-python3 - <<'PYCODE'
-import json
-
-def keys(value, prefix=''):
-    if isinstance(value, dict):
-        return {key for name, child in value.items() for key in keys(child, prefix + '/' + name)}
-    if isinstance(value, list):
-        return {key for index, child in enumerate(value) for key in keys(child, prefix + '/' + str(index))}
-    return {prefix}
-
-with open('web/messages/en.json') as source, open('web/messages/ja.json') as translation:
-    difference = keys(json.load(source)) ^ keys(json.load(translation))
-print('Catalog key differences:', sorted(difference))
-raise SystemExit(bool(difference))
-PYCODE
+cd web && npm ci && npm run test:i18n
 ```
 
 ### 5.2 Check prompt and server localization

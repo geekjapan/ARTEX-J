@@ -50,7 +50,7 @@ body:
     id: key
     attributes:
       label: Message key / file location
-      description: Only if you know it. For example, a key in web/messages/en.json or a file path.
-      placeholder: "e.g. web/messages/en.json → dashboard.title"
+      description: Only if you know it. For example, a key in web/src/i18n/locales/ja.json or a file path.
+      placeholder: "e.g. web/src/i18n/locales/ja.json → Dashboard"
     validations:
       required: false
