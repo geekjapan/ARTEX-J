@@ -7,7 +7,7 @@
 UI と生成される出力はデフォルトで英語です。この 2 つは別々に設定します。**UI の言語はブラウザごとの選択**（歯車アイコン → 環境設定 → 言語）で、サーバーには影響しません。**エージェントが生成するレポート・要約・チャット応答の言語はサーバー全体の設定**（`en` または `ja`）です。既定値は `ARTEX_LANG` か設定ファイルの `language` で指定し、実行中に変える場合は `PUT /api/settings` に `{"output_language": "ja"}` を送ります（こちらが優先され、再起動は不要です）。現時点では Web UI にこの設定を変える画面はありません。
 
 
-[![ci](https://github.com/jiwoochris/artex-global/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jiwoochris/artex-global/actions/workflows/ci.yml) [![detections](https://github.com/jiwoochris/artex-global/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/jiwoochris/artex-global/actions/workflows/detections.yml) [![web](https://github.com/jiwoochris/artex-global/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/jiwoochris/artex-global/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![ci](https://github.com/geekjapan/ARTEX-J/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/ci.yml) [![detections](https://github.com/geekjapan/ARTEX-J/actions/workflows/detections.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/detections.yml) [![web](https://github.com/geekjapan/ARTEX-J/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/geekjapan/ARTEX-J/actions/workflows/web.yml) [![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 </div>
 
@@ -27,11 +27,11 @@ UI と生成される出力はデフォルトで英語です。この 2 つは�
 
 ---
 
-> **このリポジトリは、中国発のオープンソースプロジェクト [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0 · 上流リポジトリは現在アクセス不可、2026-10 確認）を、世界中のユーザーやチームがそのまま採用できるようにローカライズした版です。** プロンプトとドキュメントの原文は英語です。UI と生成出力では、英語と日本語のみをサポートします。
+> **このリポジトリは、中国発のオープンソースプロジェクト [Autumn-27/ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0 · 上流リポジトリは現在アクセス不可、2026-10 確認）を、世界中のユーザーやチームがそのまま採用できるようにローカライズした版です。** プロンプトとドキュメントの原文は英語です。Web UI は英語のほかに日本語・トルコ語・ブラジルポルトガル語・簡体字中国語・ベトナム語の翻訳を同梱しています。生成出力がサポートするのは英語と日本語のみです。
 
 ARTEX は、LLM が駆動する複数のエージェントが自律的にペネトレーションテストを進めるシステムです。エージェントは **自分で目標を分解し、実際のツールを実行し、発見した資産と脆弱性をグラフに積み上げていきます。** Go の単一バイナリに Next.js フロントエンドが埋め込まれており、すべてのデータは PostgreSQL に保存されます。
 
-> **言語方針。** 原文は英語です。対応する翻訳は日本語のみです。UI の言語はブラウザごとに、出力言語はサーバー設定（`ARTEX_LANG`、設定ファイルの `language`、`PUT /api/settings` の `output_language`）で選択します。
+> **言語方針。** 原文は英語です。Web UI は複数言語の翻訳を同梱し、サーバーメッセージと生成出力は英語と日本語のみに対応します。UI の言語はブラウザごとに、出力言語はサーバー設定（`ARTEX_LANG`、設定ファイルの `language`、`PUT /api/settings` の `output_language`）で選択します。
 
 ---
 
@@ -88,10 +88,10 @@ ARTEX は、**自分が所有する標的、または明示的な書面による
 
 > **前提条件:** Docker と Docker Compose。データベースは **PostgreSQL** で、compose が立ち上げます。探索には **LLM**（`ANTHROPIC_API_KEY` または `OPENAI_API_KEY`。UI でも設定できます）が必要です。
 
-> **イメージ:** `docker-compose.yml` の `artex` サービスは `ghcr.io/jiwoochris/artex-global` を取得します。これは、このリポジトリがリリースタグ（`v*`）ごとに GitHub Container Registry に公開するグローバル版のイメージです。デフォルトのタグは `latest`（最新リリース）です。特定のリリースに固定するには `.env` で `ARTEX_TAG` を設定してください。上流のオリジナルイメージ `autumn27/artex` は Docker Hub から取り下げられており、もう使われていません。
+> **イメージ:** `docker-compose.yml` の `artex` サービスは `ghcr.io/geekjapan/artex-j` を取得します。これは、このリポジトリがリリースタグ（`v*`）ごとに GitHub Container Registry に公開するグローバル版のイメージです。デフォルトのタグは `latest`（最新リリース）です。特定のリリースに固定するには `.env` で `ARTEX_TAG` を設定してください。上流のオリジナルイメージ `autumn27/artex` は Docker Hub から取り下げられており、もう使われていません。
 
 ```bash
-git clone https://github.com/jiwoochris/artex-global.git
+git clone https://github.com/geekjapan/ARTEX-J.git
 cd artex-global
 cp .env.example .env          # set POSTGRES_PASSWORD; ANTHROPIC_API_KEY is optional
 docker compose up -d          # brings up the artex image + postgres together
@@ -105,7 +105,7 @@ docker compose up -d          # brings up the artex image + postgres together
 
 インストールスクリプト（`./install.sh`）、Releases のビルド済みバイナリ、ソースからの単一バイナリビルドも利用できます。
 
-- **インストールスクリプト:** `./install.sh` を実行すると Docker を検出／インストールし、続いて「① すべて Docker で」または「② ローカルでコンパイルして実行」を選べます。「① すべて Docker で」は上記のクイックスタートと同じイメージ（`ghcr.io/jiwoochris/artex-global`）を取得して起動します。一方「② ローカルでコンパイルして実行」は、下記の **ソースからの単一バイナリビルド** と同じやり方で自分でビルドします。
+- **インストールスクリプト:** `./install.sh` を実行すると Docker を検出／インストールし、続いて「① すべて Docker で」または「② ローカルでコンパイルして実行」を選べます。「① すべて Docker で」は上記のクイックスタートと同じイメージ（`ghcr.io/geekjapan/artex-j`）を取得して起動します。一方「② ローカルでコンパイルして実行」は、下記の **ソースからの単一バイナリビルド** と同じやり方で自分でビルドします。
 - **ソースからの単一バイナリビルド:**
 
   ```bash
