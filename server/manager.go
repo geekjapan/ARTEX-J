@@ -339,7 +339,7 @@ const (
 	// Target noise profile (off|quiet|balanced|aggressive). When stored it wins over
 	// ARTEX_NOISE_PROFILE, which stays the fallback; applied at startup and on PUT.
 	settingNoiseProfile = "noise_profile"
-	// UI/output language (en/ja); overrides ARTEX_LANG / config file when set.
+	// Output language (en/ja); overrides ARTEX_LANG / config file when set.
 	settingOutputLanguage = "output_language"
 	// settingTriageProfile names an llm_profiles row that serves the decision-model
 	// (/v1/systemone) contract: the triage client for closed-list judgements such as

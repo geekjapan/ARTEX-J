@@ -72,7 +72,7 @@ English is the source language for documentation, agent prompts, and application
 - Keep server messages and agent-generated findings, summaries, reports, and chat replies consistent with the selected English or Japanese language.
 - Preserve commands, payloads, code, URLs, identifiers, and raw evidence exactly where translation would change their meaning.
 - `langDirective()` in `agent/prompt.go` instructs the model to use the selected output language. Model compliance depends on its capabilities and context. Verify output with the configured model rather than assuming the directive guarantees compliance.
-- Preserve upstream attribution and technical behavior when translating source material. Server-side message catalogs exist only for English and Japanese, and documentation is maintained in English with a Japanese README. Other catalogs and duplicate documentation are not maintained.
+- Preserve upstream attribution and technical behavior when translating source material. Server-side message catalogs exist only for English and Japanese, and documentation is maintained in English with a Japanese README. Other server-side catalogs and duplicate documentation are not maintained.
 - Follow [the maintainer guide](MAINTAINING.md) when applying upstream changes and checking localization.
 
 ---
