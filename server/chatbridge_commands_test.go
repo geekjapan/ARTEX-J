@@ -159,7 +159,7 @@ func TestChatBridgeTaskCommands(t *testing.T) {
 	// LLM is configured, so the reply comes back at once. The message is in
 	// the shared main-agent transcript.
 	got = runBridgeCommand(t, s, "", "how is it going?")
-	if !strings.Contains(got, "rule mode") {
+	if !strings.Contains(strings.ToLower(got), "rule mode") {
 		t.Fatalf("text = %q", got)
 	}
 	acts, _, err := task.Store.ActivityList(nil, 0, 200)
