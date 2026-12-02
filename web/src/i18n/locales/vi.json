@@ -2427,6 +2427,7 @@
   "Tokens": "Token",
   "Tombstoned": "Đã loại bỏ",
   "Too many assets; the {kinds} levels are hidden (their counts still roll up into the parents). Narrow with the filters or the filter box to see the full hierarchy.": "Quá nhiều tài sản; các cấp {kinds} bị ẩn (số lượng của chúng vẫn cộng dồn vào cấp cha). Thu hẹp bằng bộ lọc hoặc ô lọc để xem toàn bộ phân cấp.",
+  "Too many login attempts. Try again in {seconds} seconds": "Quá nhiều lần thử đăng nhập. Hãy thử lại sau {seconds} giây",
   "Tool": "Công cụ",
   "Tool \"{key}\" saved": "Đã lưu công cụ \"{key}\"",
   "tool call ({count})": "lượt gọi công cụ ({count})",

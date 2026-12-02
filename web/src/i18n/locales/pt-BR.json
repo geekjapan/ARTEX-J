@@ -2427,6 +2427,7 @@
   "Tokens": "Tokens",
   "Tombstoned": "Excluído logicamente",
   "Too many assets; the {kinds} levels are hidden (their counts still roll up into the parents). Narrow with the filters or the filter box to see the full hierarchy.": "Muitos ativos; os níveis {kinds} estão ocultos (suas contagens ainda são somadas aos pais). Use os filtros ou a caixa de filtro para ver a hierarquia completa.",
+  "Too many login attempts. Try again in {seconds} seconds": "Muitas tentativas de login. Tente novamente em {seconds} segundos",
   "Tool": "Ferramenta",
   "Tool \"{key}\" saved": "Ferramenta \"{key}\" salva",
   "tool call ({count})": "chamada de ferramenta ({count})",

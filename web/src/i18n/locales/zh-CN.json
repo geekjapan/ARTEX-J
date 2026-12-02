@@ -2486,6 +2486,7 @@
   "Tokens": "Tokens",
   "Tombstoned": "废弃",
   "Too many assets; the {kinds} levels are hidden (their counts still roll up into the parents). Narrow with the filters or the filter box to see the full hierarchy.": "资产过多，已隐藏 {kinds} 层级（数量仍计入父级）。请通过筛选条件或筛选框缩小范围，以查看完整层级。",
+  "Too many login attempts. Try again in {seconds} seconds": "登录尝试次数过多，请在 {seconds} 秒后重试",
   "Tool": "工具",
   "Tool \"{key}\" saved": "工具“{key}”已保存",
   "tool call ({count})": "工具调用（{count}）",
