@@ -18,7 +18,12 @@ export function proxy(request: NextRequest) {
 
   // Logged in while visiting the login/setup pages → redirect to the main UI
   if (token && isAuthPage) {
-    return NextResponse.redirect(new URL(request.cookies.get("artex_interface")?.value === "modern" ? "/dashboard" : "/function/tasks", request.url));
+    return NextResponse.redirect(
+      new URL(
+        request.cookies.get("artex_interface")?.value === "modern" ? "/dashboard" : "/function/tasks",
+        request.url,
+      ),
+    );
   }
 
   return NextResponse.next();

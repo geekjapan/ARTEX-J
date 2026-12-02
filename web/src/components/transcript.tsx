@@ -182,13 +182,7 @@ function toolInputText(tool: string, raw: string): string {
 // tool come from the structured detail JSON; the summary text (format: "tool X requests
 // approval (#N)") is only a fallback so buttons are available before the detail loads
 // and a localized summary cannot break the card.
-function InterceptCard({
-  step,
-  getDetail,
-}: {
-  step: Activity;
-  getDetail: (seq: number) => Promise<string>;
-}) {
+function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
   const [detail, setDetail] = React.useState<{ pending_id?: number; tool?: string; input?: unknown } | null>(null);
   const [detailError, setDetailError] = React.useState("");
   const [detailRetry, setDetailRetry] = React.useState(0);
@@ -232,7 +226,9 @@ function InterceptCard({
         const message = error instanceof Error && !(error instanceof SyntaxError) ? error.message : "";
         setDetailError(message || t("Failed to load approval details"));
       });
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [step.seq, getDetail, detailRetry]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same approval after a failed request.

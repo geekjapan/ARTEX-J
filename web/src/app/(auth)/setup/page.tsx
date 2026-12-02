@@ -1,7 +1,5 @@
 "use client";
 
-import { isModernInterface } from "@/lib/preferences/interface-mode";
-
 import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
@@ -11,8 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import ClassicSetup from "./classic-setup";
 import { auth } from "@/lib/auth";
+import { isModernInterface } from "@/lib/preferences/interface-mode";
+
+import ClassicSetup from "./classic-setup";
 
 export default function SetupPage() {
   const [modern, setModern] = useState<boolean | null>(null);
@@ -58,7 +58,7 @@ function ModernSetup() {
   }, [router]);
 
   const [failedAttempts, setFailedAttempts] = useState(0);
-  const summaryRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (failedAttempts) summaryRef.current?.focus();
   }, [failedAttempts]);
@@ -71,21 +71,27 @@ function ModernSetup() {
   else if (password !== confirm) nextAction = t("Confirm password");
 
   const tokenError = setupToken.trim() ? "" : t("Enter your setup token.");
-  const passwordError = passwordTooShort ? t("Password must be at least 12 characters")
-    : passwordTooLong ? t("Use a password of 72 UTF-8 bytes or fewer.") : "";
-  const confirmError = !confirm ? t("Enter the password again")
-    : password !== confirm ? t("The two passwords do not match") : "";
+  const passwordError = passwordTooShort
+    ? t("Password must be at least 12 characters")
+    : passwordTooLong
+      ? t("Use a password of 72 UTF-8 bytes or fewer.")
+      : "";
+  const confirmError = !confirm
+    ? t("Enter the password again")
+    : password !== confirm
+      ? t("The two passwords do not match")
+      : "";
   const issues = [
     { id: "setup-token", label: t("Setup token"), message: tokenError },
     { id: "password", label: t("New password"), message: passwordError },
     { id: "confirm", label: t("Confirm password"), message: confirmError },
-  ].filter(issue => issue.message);
+  ].filter((issue) => issue.message);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (issues.length) {
       setError("");
-      setFailedAttempts(attempt => attempt + 1);
+      setFailedAttempts((attempt) => attempt + 1);
       return;
     }
     setLoading(true);
@@ -104,15 +110,23 @@ function ModernSetup() {
     }
   }
 
-  if (checking) return <p role="status" className="p-8">{t("Checking login state…")}</p>;
+  if (checking)
+    return (
+      <p role="status" className="p-8">
+        {t("Checking login state…")}
+      </p>
+    );
 
-  if (complete) return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-6">
-      <h1 className="text-2xl font-semibold">{t("Administrator setup complete")}</h1>
-      <p role="status">{t("You are signed in as ARTEX. Use your new password next time you sign in.")}</p>
-      <Button autoFocus onClick={() => router.replace("/dashboard")}>{t("Open the dashboard")}</Button>
-    </main>
-  );
+  if (complete)
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-6">
+        <h1 className="text-2xl font-semibold">{t("Administrator setup complete")}</h1>
+        <p role="status">{t("You are signed in as ARTEX. Use your new password next time you sign in.")}</p>
+        <Button autoFocus onClick={() => router.replace("/dashboard")}>
+          {t("Open the dashboard")}
+        </Button>
+      </main>
+    );
 
   return (
     <div className="flex min-h-dvh">
@@ -155,21 +169,36 @@ function ModernSetup() {
           ) : (
             <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
               {failedAttempts > 0 && issues.length > 0 && (
-                <div ref={summaryRef} tabIndex={-1} aria-labelledby="validation-heading" role="region" className="rounded-md border border-destructive p-3 text-sm">
-                  <h2 id="validation-heading" className="font-semibold">{t("Check the following fields")}</h2>
+                <section
+                  ref={summaryRef}
+                  tabIndex={-1}
+                  aria-labelledby="validation-heading"
+                  className="rounded-md border border-destructive p-3 text-sm"
+                >
+                  <h2 id="validation-heading" className="font-semibold">
+                    {t("Check the following fields")}
+                  </h2>
                   <ul className="mt-1 list-inside list-disc">
-                    {issues.map(issue => (
-                      <li key={issue.id}><a href={`#${issue.id}`} className="underline">{issue.label}</a></li>
+                    {issues.map((issue) => (
+                      <li key={issue.id}>
+                        <a href={`#${issue.id}`} className="underline">
+                          {issue.label}
+                        </a>
+                      </li>
                     ))}
                   </ul>
-                </div>
+                </section>
               )}
               <p role="status" className="rounded-md border-s-4 border-primary bg-muted px-3 py-2 text-sm font-medium">
                 {t("Next step: {action}", { action: nextAction })}
               </p>
               <div className="space-y-1.5">
                 <h2 className="font-semibold">{t("1. Find your setup token")}</h2>
-                <p id="token-help" className="text-sm text-muted-foreground">{t("Copy the token from the [auth] line in the server startup console. If ARTEX_SETUP_TOKEN is set, use its value.")}</p>
+                <p id="token-help" className="text-sm text-muted-foreground">
+                  {t(
+                    "Copy the token from the [auth] line in the server startup console. If ARTEX_SETUP_TOKEN is set, use its value.",
+                  )}
+                </p>
                 <details className="text-sm">
                   <summary className="cursor-pointer">{t("Using Docker Compose?")}</summary>
                   <code className="block py-2">docker compose logs artex</code>
@@ -188,11 +217,17 @@ function ModernSetup() {
                   placeholder={t("Printed in the server log at startup")}
                   autoComplete="off"
                 />
-                {failedAttempts > 0 && tokenError && <p id="setup-token-error" className="text-sm text-destructive">{tokenError}</p>}
+                {failedAttempts > 0 && tokenError && (
+                  <p id="setup-token-error" className="text-sm text-destructive">
+                    {tokenError}
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <h2 className="font-semibold">{t("2. Create your sign-in password")}</h2>
-                <p id="password-help" className="text-sm text-muted-foreground">{t("At least 12 characters")} · {t("Use a password of 72 UTF-8 bytes or fewer.")}</p>
+                <p id="password-help" className="text-sm text-muted-foreground">
+                  {t("At least 12 characters")} · {t("Use a password of 72 UTF-8 bytes or fewer.")}
+                </p>
                 <RequiredLabel htmlFor="password">{t("New password")}</RequiredLabel>
                 <Input
                   id="password"
@@ -206,7 +241,11 @@ function ModernSetup() {
                   placeholder={t("At least 12 characters")}
                   autoComplete="new-password"
                 />
-                {failedAttempts > 0 && passwordError && <p id="password-error" className="text-sm text-destructive">{passwordError}</p>}
+                {failedAttempts > 0 && passwordError && (
+                  <p id="password-error" className="text-sm text-destructive">
+                    {passwordError}
+                  </p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <RequiredLabel htmlFor="confirm">{t("Confirm password")}</RequiredLabel>
@@ -222,14 +261,18 @@ function ModernSetup() {
                   placeholder={t("Enter the password again")}
                   autoComplete="new-password"
                 />
-                {failedAttempts > 0 && confirmError && <p id="confirm-error" className="text-sm text-destructive">{confirmError}</p>}
+                {failedAttempts > 0 && confirmError && (
+                  <p id="confirm-error" className="text-sm text-destructive">
+                    {confirmError}
+                  </p>
+                )}
               </div>
-              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-              <Button
-                type="submit"
-                className="min-h-11 w-full"
-                disabled={loading}
-              >
+              {error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {error}
+                </p>
+              )}
+              <Button type="submit" className="min-h-11 w-full" disabled={loading}>
                 {loading ? t("Saving...") : t("Set password and sign in")}
               </Button>
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">

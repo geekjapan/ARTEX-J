@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
+import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -58,13 +59,12 @@ import {
 } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
-import { useModernInterface } from "@/lib/preferences/interface-mode";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
+import { useModernInterface } from "@/lib/preferences/interface-mode";
 import { httpStatusTone } from "@/lib/status";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -1025,15 +1025,20 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
             <InterfaceModeToggle />
           </div>
           <SheetDescription>
-            {modern ? t("Enter a unique company name. You can add its asset scope later.") : t(
-              "Configure the company and its asset scope. Keywords only serve as agent hints and do not automatically assign assets.",
-            )}
+            {modern
+              ? t("Enter a unique company name. You can add its asset scope later.")
+              : t(
+                  "Configure the company and its asset scope. Keywords only serve as agent hints and do not automatically assign assets.",
+                )}
           </SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto p-6">
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="cn-name">{t("Company name")}{modern && <Badge variant="outline">{t("Required")}</Badge>}</FieldLabel>
+              <FieldLabel htmlFor="cn-name">
+                {t("Company name")}
+                {modern && <Badge variant="outline">{t("Required")}</Badge>}
+              </FieldLabel>
               <Input
                 id="cn-name"
                 aria-required={modern || undefined}
@@ -1043,7 +1048,13 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <ScopeTextEditor label={modern ? t("Asset scope (optional)") : undefined} id="cn-scope" value={scopeText} onValueChange={setScopeText} parsed={parsedScope} />
+            <ScopeTextEditor
+              label={modern ? t("Asset scope (optional)") : undefined}
+              id="cn-scope"
+              value={scopeText}
+              onValueChange={setScopeText}
+              parsed={parsedScope}
+            />
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">

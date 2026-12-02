@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+
 import { getClientCookie, setClientCookie } from "@/lib/cookie.client";
 
 const eventName = "artex-interface-mode";

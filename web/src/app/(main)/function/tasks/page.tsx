@@ -1,8 +1,5 @@
 "use client";
 
-import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
-import { useModernInterface, isModernInterface } from "@/lib/preferences/interface-mode";
-
 import * as React from "react";
 
 import Link from "next/link";
@@ -49,6 +46,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -128,6 +126,7 @@ import { api } from "@/lib/api";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
+import { isModernInterface, useModernInterface } from "@/lib/preferences/interface-mode";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
   AssetInterceptRuleInput,
@@ -833,11 +832,10 @@ export default function TasksPage() {
   );
 
   const headings = {
-    name: (
-      <TableHead key="name">{t("Name")}</TableHead>
-    ),
+    name: <TableHead key="name">{t("Name")}</TableHead>,
     status: (
-      <SortableTaskHead key="status"
+      <SortableTaskHead
+        key="status"
         field="status"
         label={t("Status")}
         activeField={sortField}
@@ -846,10 +844,13 @@ export default function TasksPage() {
       />
     ),
     progress: (
-      <TableHead key="progress" className={modern ? "text-center" : "hidden text-center @3xl:table-cell"}>{t("Goal progress")}</TableHead>
+      <TableHead key="progress" className={modern ? "text-center" : "hidden text-center @3xl:table-cell"}>
+        {t("Goal progress")}
+      </TableHead>
     ),
     id: (
-      <SortableTaskHead key="id"
+      <SortableTaskHead
+        key="id"
         field="id"
         label="ID"
         activeField={sortField}
@@ -859,11 +860,11 @@ export default function TasksPage() {
       />
     ),
     description: (
-      <TableHead key="description" className="hidden @5xl:table-cell">{t("Description")}</TableHead>
+      <TableHead key="description" className="hidden @5xl:table-cell">
+        {t("Description")}
+      </TableHead>
     ),
-    goal: (
-      <TableHead key="goal">{t("Goal")}</TableHead>
-    ),
+    goal: <TableHead key="goal">{t("Goal")}</TableHead>,
   };
 
   return (
@@ -1282,9 +1283,20 @@ const TaskRow = React.memo(function TaskRow({
       </TableCell>
     ),
     progress: (
-      <TableCell key="progress" className={modern ? "text-muted-foreground text-center text-sm tabular-nums" : "text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell"}>
+      <TableCell
+        key="progress"
+        className={
+          modern
+            ? "text-muted-foreground text-center text-sm tabular-nums"
+            : "text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell"
+        }
+      >
         {typeof task.goals_total === "number" && task.goals_total > 0 ? (
-          modern ? t("{met}/{total} goals completed", { met: task.goals_met ?? 0, total: task.goals_total }) : `${task.goals_met}/${task.goals_total}`
+          modern ? (
+            t("{met}/{total} goals completed", { met: task.goals_met ?? 0, total: task.goals_total })
+          ) : (
+            `${task.goals_met}/${task.goals_total}`
+          )
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
@@ -3413,8 +3425,13 @@ function CreateTaskSheet({
         className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
         <SheetHeader className="border-b p-6">
-          <div className="flex items-center gap-3"><SheetTitle>{t("New task")}</SheetTitle><InterfaceModeToggle /></div>
-          <SheetDescription>{t("Fill in the test target and goal; advanced parameters can be expanded as needed.")}</SheetDescription>
+          <div className="flex items-center gap-3">
+            <SheetTitle>{t("New task")}</SheetTitle>
+            <InterfaceModeToggle />
+          </div>
+          <SheetDescription>
+            {t("Fill in the test target and goal; advanced parameters can be expanded as needed.")}
+          </SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto p-6">

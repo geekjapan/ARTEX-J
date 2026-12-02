@@ -2,8 +2,6 @@
 
 import "./modern-dashboard.css";
 
-import { useModernInterface } from "@/lib/preferences/interface-mode";
-
 import * as React from "react";
 
 import Link from "next/link";
@@ -26,12 +24,21 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatTokens } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
+import { useModernInterface } from "@/lib/preferences/interface-mode";
 import type {
   Activity,
   ConvTokenSummary,
@@ -139,7 +146,12 @@ function unavailableMessage(status: PollStatus) {
   return status.phase === "error" ? t("Unable to refresh. Retrying automatically.") : t("Waiting for data");
 }
 
-function DataCard({ unavailable, label, children, ...props }: React.ComponentProps<typeof Card> & {
+function DataCard({
+  unavailable,
+  label,
+  children,
+  ...props
+}: React.ComponentProps<typeof Card> & {
   unavailable: string | null;
   label: string;
 }) {
@@ -199,7 +211,7 @@ export default function DashboardPage() {
         }
         setTaskPoll({ phase: "ready", updatedAt: Date.now() });
       } catch {
-        if (alive) setTaskPoll(prev => ({ ...prev, phase: "error" }));
+        if (alive) setTaskPoll((prev) => ({ ...prev, phase: "error" }));
       } finally {
         loading = false;
       }
@@ -226,14 +238,17 @@ export default function DashboardPage() {
           setPendingPoll({ phase: "ready", updatedAt: Date.now() });
         }
       } catch {
-        if (alive) setPendingPoll(prev => ({ ...prev, phase: "error" }));
+        if (alive) setPendingPoll((prev) => ({ ...prev, phase: "error" }));
       } finally {
         loading = false;
       }
     };
     void load();
     const stop = setVisibleInterval(load, 5000);
-    return () => { alive = false; stop(); };
+    return () => {
+      alive = false;
+      stop();
+    };
   }, []);
 
   // The remaining fast sources stay batched so one poll causes a single render.
@@ -259,9 +274,12 @@ export default function DashboardPage() {
         setConvTokens(conversationTokens);
         setTotalsPoll({ phase: "ready", updatedAt: Date.now(), company });
       } catch {
-        if (alive) setTotalsPoll(prev => ({
-          phase: "error", updatedAt: prev.company === company ? prev.updatedAt : null, company,
-        }));
+        if (alive)
+          setTotalsPoll((prev) => ({
+            phase: "error",
+            updatedAt: prev.company === company ? prev.updatedAt : null,
+            company,
+          }));
       } finally {
         loading = false;
       }
@@ -295,7 +313,10 @@ export default function DashboardPage() {
     };
     void load();
     const stop = setVisibleInterval(load, 15000);
-    return () => { alive = false; stop(); };
+    return () => {
+      alive = false;
+      stop();
+    };
   }, []);
 
   // slow poll: traffic, assets, system-static (every 15s)
@@ -306,18 +327,14 @@ export default function DashboardPage() {
       if (loading) return;
       loading = true;
       try {
-        const [traf, counts, usage] = await Promise.all([
-          api.traffic(0, 50),
-          api.assetCounts(),
-          api.usageStats(365),
-        ]);
+        const [traf, counts, usage] = await Promise.all([api.traffic(0, 50), api.assetCounts(), api.usageStats(365)]);
         if (!alive) return;
         setTraffic(traf.exchanges ?? []);
         setAssetCounts(counts ?? {});
         setUsageStats(usage);
         setAssetPoll({ phase: "ready", updatedAt: Date.now() });
       } catch {
-        if (alive) setAssetPoll(prev => ({ ...prev, phase: "error" }));
+        if (alive) setAssetPoll((prev) => ({ ...prev, phase: "error" }));
       } finally {
         loading = false;
       }
@@ -571,21 +588,33 @@ export default function DashboardPage() {
   const taskStatus = running ? "running" : allDone ? "done" : "all";
   const taskAction = running
     ? t("Check progress of {count} running tasks", { count: running })
-    : allDone ? t("View completed tasks") : t("Check task progress");
+    : allDone
+      ? t("View completed tasks")
+      : t("Check task progress");
 
   const missingKey = activeProfile && !activeProfile.api_key_hint && activeProfile.format !== "ollama";
   const modelNeedsAttention = profileState === "error" || (profileState === "loaded" && (!activeProfile || missingKey));
-  const modelStatus = profileState === "loading" ? t("Checking model settings…")
-    : profileState === "error" ? t("Model settings could not be retrieved.")
-    : !llmProfiles.length ? t("No model profiles are registered.")
-    : missingKey ? t("No Key configured")
-    : activeProfile ? t("Default model: {model}", { model: activeProfile.model || activeProfile.name })
-    : t("Model profiles are registered, but no default is selected.");
+  const modelStatus =
+    profileState === "loading"
+      ? t("Checking model settings…")
+      : profileState === "error"
+        ? t("Model settings could not be retrieved.")
+        : !llmProfiles.length
+          ? t("No model profiles are registered.")
+          : missingKey
+            ? t("No Key configured")
+            : activeProfile
+              ? t("Default model: {model}", { model: activeProfile.model || activeProfile.name })
+              : t("Model profiles are registered, but no default is selected.");
   const setupSummary = (
     <div className="space-y-2 text-sm">
       <p>{t("Administrator account: signed in")}</p>
-      <p role="status" className={cn(modelNeedsAttention && "font-medium text-amber-800 dark:text-amber-300")}>{modelStatus}</p>
-      <p className="text-muted-foreground">{t("Chat replies require a working model connection. Registration alone does not verify connectivity.")}</p>
+      <p role="status" className={cn(modelNeedsAttention && "font-medium text-amber-800 dark:text-amber-300")}>
+        {modelStatus}
+      </p>
+      <p className="text-muted-foreground">
+        {t("Chat replies require a working model connection. Registration alone does not verify connectivity.")}
+      </p>
       {modelNeedsAttention && (
         <Button asChild variant={hasPendingApprovals ? "outline" : "default"} className="min-h-11">
           <Link href="/system/llm">{t("Open model settings")}</Link>
@@ -617,98 +646,146 @@ export default function DashboardPage() {
             <ul role="status" className="mt-1 space-y-1 text-sm text-muted-foreground">
               {refreshIssues.map(({ label, status }) => (
                 <li key={label}>
-                  <span className="font-medium">{label}</span>{" · "}
+                  <span className="font-medium">{label}</span>
+                  {" · "}
                   {status.phase === "error" ? t("Unable to refresh. Retrying automatically.") : t("Waiting for data")}
-                  {status.updatedAt !== null && <>{" · "}{t("Last updated {time}", {
-                    time: new Date(status.updatedAt).toLocaleString(intlLocale),
-                  })}</>}
+                  {status.updatedAt !== null && (
+                    <>
+                      {" · "}
+                      {t("Last updated {time}", {
+                        time: new Date(status.updatedAt).toLocaleString(intlLocale),
+                      })}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
-          ) : <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>}
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>
+          )}
         </div>
-        {modern && <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
-          <DialogTrigger asChild>
-            <Button variant="outline" className="min-h-11">
-              <LightbulbIcon aria-hidden="true" />{t("Dashboard tips")}
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader className="pe-8">
-              <DialogTitle>{t("Dashboard tips")}</DialogTitle>
-              <DialogDescription>{t("Choose what you want to check. You can reopen these tips from the dashboard.")}</DialogDescription>
-            </DialogHeader>
-            {[
-              { href: "/system/intercept", label: t("Review approval rules"), hint: t("See which operations need approval before they can proceed.") },
-              { href: `/function/tasks?status=${taskStatus}`, label: taskAction, hint: t("Read the status and completed goals for each task.") },
-              { href: "/function/findings", label: t("Review findings"), hint: t("Review recorded findings by task or asset.") },
-            ].map(({ href, label, hint }) => (
-              <DialogClose asChild key={href}>
-                <Link href={href} className="rounded-md border p-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-                  <span className="block font-medium">{label}</span>
-                  <span className="block text-sm text-muted-foreground">{hint}</span>
-                </Link>
-              </DialogClose>
-            ))}
-          </DialogContent>
-        </Dialog>}
+        {modern && (
+          <Dialog open={tipsOpen} onOpenChange={setTipsOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" className="min-h-11">
+                <LightbulbIcon aria-hidden="true" />
+                {t("Dashboard tips")}
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader className="pe-8">
+                <DialogTitle>{t("Dashboard tips")}</DialogTitle>
+                <DialogDescription>
+                  {t("Choose what you want to check. You can reopen these tips from the dashboard.")}
+                </DialogDescription>
+              </DialogHeader>
+              {[
+                {
+                  href: "/system/intercept",
+                  label: t("Review approval rules"),
+                  hint: t("See which operations need approval before they can proceed."),
+                },
+                {
+                  href: `/function/tasks?status=${taskStatus}`,
+                  label: taskAction,
+                  hint: t("Read the status and completed goals for each task."),
+                },
+                {
+                  href: "/function/findings",
+                  label: t("Review findings"),
+                  hint: t("Review recorded findings by task or asset."),
+                },
+              ].map(({ href, label, hint }) => (
+                <DialogClose asChild key={href}>
+                  <Link
+                    href={href}
+                    className="rounded-md border p-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="block font-medium">{label}</span>
+                    <span className="block text-sm text-muted-foreground">{hint}</span>
+                  </Link>
+                </DialogClose>
+              ))}
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
-      {modern && <>
-      {hasPendingApprovals && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 px-5 py-4">
-          <div>
-            <h2 className="font-semibold">{t("Pending approvals ({count})", { count: pendingCount })}</h2>
-            <p className="text-sm text-muted-foreground">{t("Review the requests waiting for a decision.")}</p>
-          </div>
-          <Button asChild className="min-h-11">
-            <Link href="/system/intercept/approvals">{t("Review {count} pending approvals", { count: pendingCount })}</Link>
-          </Button>
-        </section>
-      )}
-      {modelNeedsAttention && (
-        <section className="space-y-2 rounded-md border p-4" aria-labelledby="dashboard-setup">
-          <h2 id="dashboard-setup" className="font-semibold">{t("ARTEX setup status")}</h2>
-          {setupSummary}
-        </section>
-      )}
-      <Card>
-        <CardHeader>
-          <h2 id="dashboard-actions" className="text-base font-semibold">{t("What would you like to check?")}</h2>
-          {noTasks && (
-            <p className="text-sm text-muted-foreground">{t("No tasks yet. Progress will appear here.")}</p>
+      {modern && (
+        <>
+          {hasPendingApprovals && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 px-5 py-4">
+              <div>
+                <h2 className="font-semibold">{t("Pending approvals ({count})", { count: pendingCount })}</h2>
+                <p className="text-sm text-muted-foreground">{t("Review the requests waiting for a decision.")}</p>
+              </div>
+              <Button asChild className="min-h-11">
+                <Link href="/system/intercept/approvals">
+                  {t("Review {count} pending approvals", { count: pendingCount })}
+                </Link>
+              </Button>
+            </section>
           )}
-        </CardHeader>
-        <CardContent>
-          <nav aria-labelledby="dashboard-actions" className="grid gap-2 sm:flex sm:flex-wrap">
-            <Button asChild variant={hasPendingApprovals || modelNeedsAttention ? "outline" : "default"} className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
-              <Link href={noTasks ? "/system/intercept" : `/function/tasks?status=${taskStatus}`}>
-                {noTasks ? <ShieldCheckIcon aria-hidden="true" /> : <TargetIcon aria-hidden="true" />}
-                {noTasks ? t("Review approval rules") : taskAction}
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
-              <Link href="/function/findings">
-                <BugIcon aria-hidden="true" />
-                {t("Review findings")}
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start">
-              <Link href="/function/assets">
-                <NetworkIcon aria-hidden="true" />
-                {t("Browse registered assets")}
-              </Link>
-            </Button>
-          </nav>
-        </CardContent>
-      </Card>
-      {!modelNeedsAttention && (
-        <details className="rounded-md border px-4">
-          <summary className="cursor-pointer py-3 text-sm font-medium">{t("ARTEX setup status")}</summary>
-          <div className="pb-3">{setupSummary}</div>
-        </details>
+          {modelNeedsAttention && (
+            <section className="space-y-2 rounded-md border p-4" aria-labelledby="dashboard-setup">
+              <h2 id="dashboard-setup" className="font-semibold">
+                {t("ARTEX setup status")}
+              </h2>
+              {setupSummary}
+            </section>
+          )}
+          <Card>
+            <CardHeader>
+              <h2 id="dashboard-actions" className="text-base font-semibold">
+                {t("What would you like to check?")}
+              </h2>
+              {noTasks && (
+                <p className="text-sm text-muted-foreground">{t("No tasks yet. Progress will appear here.")}</p>
+              )}
+            </CardHeader>
+            <CardContent>
+              <nav aria-labelledby="dashboard-actions" className="grid gap-2 sm:flex sm:flex-wrap">
+                <Button
+                  asChild
+                  variant={hasPendingApprovals || modelNeedsAttention ? "outline" : "default"}
+                  className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start"
+                >
+                  <Link href={noTasks ? "/system/intercept" : `/function/tasks?status=${taskStatus}`}>
+                    {noTasks ? <ShieldCheckIcon aria-hidden="true" /> : <TargetIcon aria-hidden="true" />}
+                    {noTasks ? t("Review approval rules") : taskAction}
+                  </Link>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start"
+                >
+                  <Link href="/function/findings">
+                    <BugIcon aria-hidden="true" />
+                    {t("Review findings")}
+                  </Link>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="h-auto min-h-11 justify-start whitespace-normal px-4 py-2 text-start"
+                >
+                  <Link href="/function/assets">
+                    <NetworkIcon aria-hidden="true" />
+                    {t("Browse registered assets")}
+                  </Link>
+                </Button>
+              </nav>
+            </CardContent>
+          </Card>
+          {!modelNeedsAttention && (
+            <details className="rounded-md border px-4">
+              <summary className="cursor-pointer py-3 text-sm font-medium">{t("ARTEX setup status")}</summary>
+              <div className="pb-3">{setupSummary}</div>
+            </details>
+          )}
+        </>
       )}
-      </>}
 
       {/* ── Row 1: 5 stat cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -724,9 +801,14 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[10px]">
-            {(tasksByStatus.running ?? 0) > 0 && (
-              modern ? <Link href="/function/tasks?status=running" className="text-primary underline">{t("Running tasks ({count})", { count: running })}</Link> : <span className="text-blue-400">{t("Exploring {count}", { count: running })}</span>
-            )}
+            {(tasksByStatus.running ?? 0) > 0 &&
+              (modern ? (
+                <Link href="/function/tasks?status=running" className="text-primary underline">
+                  {t("Running tasks ({count})", { count: running })}
+                </Link>
+              ) : (
+                <span className="text-blue-400">{t("Exploring {count}", { count: running })}</span>
+              ))}
             {(tasksByStatus.paused ?? 0) > 0 && (
               <span className="text-amber-400">{t("Paused {count}", { count: tasksByStatus.paused })}</span>
             )}
@@ -743,7 +825,17 @@ export default function DashboardPage() {
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <BugIcon className="size-3" /> {t("Confirmed findings")}
             </div>
-            {modern ? <Link href="/function/findings" aria-label={t("Confirmed findings ({count})", { count: findings.length })} className="w-fit text-2xl font-semibold tabular-nums underline-offset-4 hover:underline">{findings.length}</Link> : <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>}
+            {modern ? (
+              <Link
+                href="/function/findings"
+                aria-label={t("Confirmed findings ({count})", { count: findings.length })}
+                className="w-fit text-2xl font-semibold tabular-nums underline-offset-4 hover:underline"
+              >
+                {findings.length}
+              </Link>
+            ) : (
+              <div className="text-2xl font-semibold tabular-nums">{findings.length}</div>
+            )}
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2.5 text-[10px]">
             <span className="text-rose-500">{t("Critical {count}", { count: findingsBySev.critical })}</span>
@@ -773,7 +865,9 @@ export default function DashboardPage() {
             <div className="text-2xl font-semibold tabular-nums">{traffic.length}</div>
           </CardHeader>
           <CardContent className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            {totalsUnavailable ? <span>{totalsUnavailable}</span> : settings?.traffic_capture ? (
+            {totalsUnavailable ? (
+              <span>{totalsUnavailable}</span>
+            ) : settings?.traffic_capture ? (
               <>
                 <LiveDot />
                 <span>{t("Recording")}</span>
@@ -901,176 +995,182 @@ export default function DashboardPage() {
         </div>
 
         {/* Body: metrics left + bar chart right */}
-        {tokenUnavailable ? <p className="text-sm text-muted-foreground">{tokenUnavailable}</p> : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
-          {/* Left: key metrics */}
-          <div className="flex flex-col gap-4">
-            {/* Total */}
-            <div>
-              <div className="text-[10px] text-muted-foreground">{t("Total (input+output)")}</div>
-              <div className="mt-0.5 text-3xl font-bold tabular-nums tracking-tight">
-                {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
+        {tokenUnavailable ? (
+          <p className="text-sm text-muted-foreground">{tokenUnavailable}</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[220px_1fr]">
+            {/* Left: key metrics */}
+            <div className="flex flex-col gap-4">
+              {/* Total */}
+              <div>
+                <div className="text-[10px] text-muted-foreground">{t("Total (input+output)")}</div>
+                <div className="mt-0.5 text-3xl font-bold tabular-nums tracking-tight">
+                  {formatTokens(displayedTokens.input + displayedTokens.output) || "—"}
+                </div>
+                <div className="mt-0.5 text-[10px] text-muted-foreground">
+                  {t("{count} tasks", { count: displayedTokens.taskCount })}
+                </div>
               </div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">
-                {t("{count} tasks", { count: displayedTokens.taskCount })}
-              </div>
-            </div>
 
-            {/* Per-type bars */}
-            <div className="space-y-3">
+              {/* Per-type bars */}
+              <div className="space-y-3">
+                {(() => {
+                  // input already includes cache; split into three non-overlapping segments: uncached input + cache hits + output = total.
+                  const total = displayedTokens.input + displayedTokens.output;
+                  return [
+                    {
+                      label: t("Input (uncached)"),
+                      value: displayedTokens.input - displayedTokens.cacheRead,
+                      barColor: dailyTrendConfig.input.color!,
+                      text: "text-blue-400",
+                    },
+                    {
+                      label: t("Cache hits"),
+                      value: displayedTokens.cacheRead,
+                      barColor: dailyTrendConfig.cacheRead.color!,
+                      text: "text-emerald-400",
+                    },
+                    {
+                      label: t("Output"),
+                      value: displayedTokens.output,
+                      barColor: dailyTrendConfig.output.color!,
+                      text: "text-violet-400",
+                    },
+                  ].map(({ label, value, barColor, text }) => {
+                    const pct = total > 0 ? (value / total) * 100 : 0;
+                    return (
+                      <div key={label}>
+                        <div className="mb-1 flex items-center justify-between text-[10px]">
+                          <span className="text-muted-foreground">{label}</span>
+                          <span className={cn("font-mono font-semibold tabular-nums", text)}>
+                            {formatTokens(value)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${pct}%`, background: barColor }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+
+              {/* Cache hit rate */}
               {(() => {
-                // input already includes cache; split into three non-overlapping segments: uncached input + cache hits + output = total.
-                const total = displayedTokens.input + displayedTokens.output;
-                return [
-                  {
-                    label: t("Input (uncached)"),
-                    value: displayedTokens.input - displayedTokens.cacheRead,
-                    barColor: dailyTrendConfig.input.color!,
-                    text: "text-blue-400",
-                  },
-                  {
-                    label: t("Cache hits"),
-                    value: displayedTokens.cacheRead,
-                    barColor: dailyTrendConfig.cacheRead.color!,
-                    text: "text-emerald-400",
-                  },
-                  {
-                    label: t("Output"),
-                    value: displayedTokens.output,
-                    barColor: dailyTrendConfig.output.color!,
-                    text: "text-violet-400",
-                  },
-                ].map(({ label, value, barColor, text }) => {
-                  const pct = total > 0 ? (value / total) * 100 : 0;
-                  return (
-                    <div key={label}>
-                      <div className="mb-1 flex items-center justify-between text-[10px]">
-                        <span className="text-muted-foreground">{label}</span>
-                        <span className={cn("font-mono font-semibold tabular-nums", text)}>{formatTokens(value)}</span>
-                      </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${pct}%`, background: barColor }}
-                        />
-                      </div>
-                    </div>
-                  );
-                });
+                // input already includes cache → hit rate = cache hits / total input.
+                const denominator = displayedTokens.input;
+                const hitPct = denominator > 0 ? Math.round((displayedTokens.cacheRead / denominator) * 100) : 0;
+                return (
+                  <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2 text-[10px]">
+                    <span className="text-muted-foreground">{t("Cache hit rate")}</span>
+                    <span
+                      className={cn("font-semibold tabular-nums", hitPct > 50 ? "text-emerald-400" : "text-amber-400")}
+                    >
+                      {hitPct}%
+                    </span>
+                  </div>
+                );
               })()}
             </div>
 
-            {/* Cache hit rate */}
-            {(() => {
-              // input already includes cache → hit rate = cache hits / total input.
-              const denominator = displayedTokens.input;
-              const hitPct = denominator > 0 ? Math.round((displayedTokens.cacheRead / denominator) * 100) : 0;
-              return (
-                <div className="flex items-center justify-between rounded-lg border bg-muted/20 px-3 py-2 text-[10px]">
-                  <span className="text-muted-foreground">{t("Cache hit rate")}</span>
-                  <span
-                    className={cn("font-semibold tabular-nums", hitPct > 50 ? "text-emerald-400" : "text-amber-400")}
-                  >
-                    {hitPct}%
-                  </span>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Right: daily bar chart */}
-          <div className="flex min-h-0 flex-col">
-            <div className={cn("mb-2 flex items-center justify-between", modern && "flex-wrap gap-2")}>
-              <div className="flex gap-3 text-[9px] text-muted-foreground">
-                {(["input", "output", "cacheRead"] as const).map((k) => (
-                  <span key={k} className="flex items-center gap-1">
-                    <span
-                      className="inline-block size-2 rounded-sm"
-                      style={{ background: dailyTrendConfig[k].color }}
-                    />
-                    {dailyTrendConfig[k].label}
-                  </span>
-                ))}
-              </div>
-              <div className="flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
-                {(
-                  [
-                    { days: 7, label: t("7d") },
-                    { days: 30, label: t("30d") },
-                    { days: 90, label: t("3mo") },
-                    { days: 180, label: t("6mo") },
-                    { days: 365, label: t("1y") },
-                  ] as const
-                ).map(({ days, label }) => (
-                  <button
-                    type="button"
-                    key={days}
-                    aria-pressed={tokenDays === days}
-                    onClick={() => setTokenDays(days)}
-                    className={cn(
-                      "rounded px-2.5 py-0.5 text-[9px] font-medium transition-colors",
-                      tokenDays === days
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {dailyTokenData.length === 0 ? (
-              <div
-                className="flex flex-1 items-center justify-center rounded-lg border bg-muted/10 text-xs text-muted-foreground"
-                style={{ minHeight: 180 }}
-              >
-                {t("No data")}
-              </div>
-            ) : (
-              <ChartContainer config={dailyTrendConfig} className="h-[200px] w-full">
-                <BarChart data={dailyTokenData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} maxBarSize={40}>
-                  <CartesianGrid vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 10 }}
-                    tickMargin={6}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    tickFormatter={(v) => formatTokens(Number(v))}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 10 }}
-                    width={44}
-                  />
-                  <ChartTooltip
-                    cursor={false}
-                    content={
-                      <ChartTooltipContent
-                        indicator="line"
-                        formatter={(value, name) => (
-                          <div className="flex w-full items-center justify-between gap-4">
-                            <span>
-                              {(dailyTrendConfig as Record<string, { label: string }>)[String(name)]?.label ??
-                                String(name)}
-                            </span>
-                            <span className="font-mono font-semibold tabular-nums">{formatTokens(Number(value))}</span>
-                          </div>
-                        )}
+            {/* Right: daily bar chart */}
+            <div className="flex min-h-0 flex-col">
+              <div className={cn("mb-2 flex items-center justify-between", modern && "flex-wrap gap-2")}>
+                <div className="flex gap-3 text-[9px] text-muted-foreground">
+                  {(["input", "output", "cacheRead"] as const).map((k) => (
+                    <span key={k} className="flex items-center gap-1">
+                      <span
+                        className="inline-block size-2 rounded-sm"
+                        style={{ background: dailyTrendConfig[k].color }}
                       />
-                    }
-                  />
-                  <Bar dataKey="input" stackId="1" fill="var(--color-input)" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="output" stackId="1" fill="var(--color-output)" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="cacheRead" stackId="1" fill="var(--color-cacheRead)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ChartContainer>
-            )}
+                      {dailyTrendConfig[k].label}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex gap-0.5 rounded-md border bg-muted/30 p-0.5">
+                  {(
+                    [
+                      { days: 7, label: t("7d") },
+                      { days: 30, label: t("30d") },
+                      { days: 90, label: t("3mo") },
+                      { days: 180, label: t("6mo") },
+                      { days: 365, label: t("1y") },
+                    ] as const
+                  ).map(({ days, label }) => (
+                    <button
+                      type="button"
+                      key={days}
+                      aria-pressed={tokenDays === days}
+                      onClick={() => setTokenDays(days)}
+                      className={cn(
+                        "rounded px-2.5 py-0.5 text-[9px] font-medium transition-colors",
+                        tokenDays === days
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {dailyTokenData.length === 0 ? (
+                <div
+                  className="flex flex-1 items-center justify-center rounded-lg border bg-muted/10 text-xs text-muted-foreground"
+                  style={{ minHeight: 180 }}
+                >
+                  {t("No data")}
+                </div>
+              ) : (
+                <ChartContainer config={dailyTrendConfig} className="h-[200px] w-full">
+                  <BarChart data={dailyTokenData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} maxBarSize={40}>
+                    <CartesianGrid vertical={false} />
+                    <XAxis
+                      dataKey="date"
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 10 }}
+                      tickMargin={6}
+                      interval="preserveStartEnd"
+                    />
+                    <YAxis
+                      tickFormatter={(v) => formatTokens(Number(v))}
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fontSize: 10 }}
+                      width={44}
+                    />
+                    <ChartTooltip
+                      cursor={false}
+                      content={
+                        <ChartTooltipContent
+                          indicator="line"
+                          formatter={(value, name) => (
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span>
+                                {(dailyTrendConfig as Record<string, { label: string }>)[String(name)]?.label ??
+                                  String(name)}
+                              </span>
+                              <span className="font-mono font-semibold tabular-nums">
+                                {formatTokens(Number(value))}
+                              </span>
+                            </div>
+                          )}
+                        />
+                      }
+                    />
+                    <Bar dataKey="input" stackId="1" fill="var(--color-input)" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="output" stackId="1" fill="var(--color-output)" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="cacheRead" stackId="1" fill="var(--color-cacheRead)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ChartContainer>
+              )}
+            </div>
           </div>
-        </div>
         )}
       </Card>
 

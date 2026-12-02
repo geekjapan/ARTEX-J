@@ -1,7 +1,5 @@
 "use client";
 
-import { preferredLandingPage } from "@/lib/preferences/interface-mode";
-
 import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
@@ -16,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
+import { preferredLandingPage } from "@/lib/preferences/interface-mode";
 
 export default function LoginPage() {
   const router = useRouter();
