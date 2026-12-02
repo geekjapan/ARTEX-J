@@ -6,7 +6,7 @@ set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd -P)
 root=$(git -C "$scripts" rev-parse --show-toplevel)
 feature=${1:-setup}
-case "$feature" in setup|login|traffic) ;; *) echo "Usage: verify [setup|login|traffic]" >&2; exit 2;; esac
+case "$feature" in setup|login|traffic|language) ;; *) echo "Usage: verify [setup|login|traffic|language]" >&2; exit 2;; esac
 
 evidence_root=${ARTEX_EVIDENCE_DIR:-/data/workspace/artex-verification}
 mkdir -p "$evidence_root"
@@ -183,6 +183,10 @@ case "$feature" in
     target="http://127.0.0.1:$target_port/$marker.txt"
     drive setup
     drive traffic
+    ;;
+  language)
+    drive setup
+    drive language
     ;;
 esac
 python3 - "$evidence" "$feature" <<'PY'

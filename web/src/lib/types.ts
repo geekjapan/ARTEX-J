@@ -1035,6 +1035,9 @@ export interface TrafficHost {
 
 // ---- App settings (runtime toggles) ----
 export interface Settings {
+  // Server-wide language of generated output and backend messages ("en" | "ja"); the stored setting wins
+  // over ARTEX_LANG and the config file. Separate from the per-browser interface language.
+  output_language?: string;
   traffic_capture: boolean;
   agent_traffic_binding: boolean; // agents auto-bind traffic evidence, off by default; does not affect manual binding
   llm_record: boolean; // LLM recording switch (off by default); when off no LLM calls are recorded

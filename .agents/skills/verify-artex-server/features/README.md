@@ -22,6 +22,7 @@ This directory is the maintained source for verifying user-facing behavior that 
 | [First-run administrator setup](setup.md) | Root URL on a fresh database, `/setup` form | setup |
 | [Sign in and sign out](login.md) | Root URL after setup, `/login` form, terms dialog and checkbox, sidebar account menu | login |
 | [Traffic capture and the recording proxy](traffic.md) | System settings capture switch, Traffic page, a client sent through the proxy | traffic |
+| [Output language](language.md) | System settings output language control | language |
 
 `login` currently exits nonzero: its wrong-password sub-feature fails on a product defect described in its Gotchas, and the other sub-features are still driven and recorded in `result-login.json`.
 

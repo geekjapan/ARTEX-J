@@ -11,7 +11,7 @@
 Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
 and every finding stays bound to the assets and HTTP traffic that prove it.
 
-The UI and generated output default to English. The two are set separately: **the UI language is a per-browser choice** (gear icon → Preferences → Language) and does not affect the server. **The language of agent-generated reports, summaries and chat replies is a server-wide setting** (`en` or `ja`): set `ARTEX_LANG` or `language` in the config file as the default, or change it at runtime with `PUT /api/settings` and `{"output_language": "ja"}`, which takes precedence and needs no restart. The web UI has no control for it yet. 日本語: [README.ja.md](README.ja.md)
+The UI and generated output default to English. The two are set separately: **the UI language is a per-browser choice** (gear icon → Preferences → Language) and does not affect the server. **The language of agent-generated reports, summaries and chat replies is a server-wide setting** (`en` or `ja`): set `ARTEX_LANG` or `language` in the config file as the default, or change it at runtime under System → System Settings → Output language (or with `PUT /api/settings` and `{"output_language": "ja"}`), which takes precedence and needs no restart. 日本語: [README.ja.md](README.ja.md)
 
 [![Release](https://img.shields.io/github/v/release/geekjapan/ARTEX-J?label=release&color=6b34db)](https://github.com/geekjapan/ARTEX-J/releases)
 [![License](https://img.shields.io/github/license/geekjapan/ARTEX-J?color=6b34db)](LICENSE)

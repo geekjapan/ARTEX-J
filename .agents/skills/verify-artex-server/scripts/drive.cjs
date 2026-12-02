@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Drives one phase of a journey against the server that scripts/verify launched.
-// Usage: drive.cjs <playwright-core dir> <origin> <setup|login|traffic> <evidence dir>
+// Usage: drive.cjs <playwright-core dir> <origin> <setup|login|traffic|language> <evidence dir>
 // The wrapper passes the run's secrets and endpoints in ARTEX_VERIFY_* and PGPASSWORD.
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
@@ -30,11 +30,11 @@ async function run() {
   const password = env("PASSWORD");
   const statePath = env("STATE");
   const browser = await chromium.launch({ executablePath: chromiumPath(), args: ["--no-sandbox"] });
-  // The traffic phase continues in the browser profile that finished setup; the others start clean.
+  // The traffic and language phases continue in the browser profile that finished setup; the others start clean.
   const context = await browser.newContext({
     locale: "ja-JP",
     serviceWorkers: "block",
-    storageState: phase === "traffic" ? statePath : undefined,
+    storageState: phase === "traffic" || phase === "language" ? statePath : undefined,
   });
   const unexpected = [];
   const checks = [];
@@ -251,6 +251,43 @@ async function run() {
       await detail.getByRole("tabpanel").getByText(content, { exact: true }).waitFor();
       await snapshot("traffic-detail");
       proved("the Traffic page lists the exchange and shows its recorded request line and response body");
+    }
+
+    if (phase === "language") {
+      const stored = () => sql("SELECT value FROM settings WHERE key = 'output_language'");
+      await page.goto(origin + "/system/settings/", { waitUntil: "commit" });
+      await at("/system/settings");
+      await page.getByText("出力言語", { exact: true }).waitFor();
+      const select = page.getByRole("combobox", { name: "言語", exact: true });
+      await select.filter({ hasText: "English" }).waitFor();
+      assert.equal(stored(), "");
+      await snapshot("doctor-default-english");
+      proved("with nothing stored the output language control shows the server default, English");
+
+      const choose = async name => {
+        await select.click();
+        const [response] = await Promise.all([
+          answer("PUT", "/api/settings"),
+          page.getByRole("option", { name, exact: true }).click(),
+        ]);
+        return response;
+      };
+      let response = await choose("日本語");
+      assert.equal(response.status(), 200);
+      assert.equal((await response.json()).output_language, "ja");
+      await select.filter({ hasText: "日本語" }).waitFor();
+      assert.equal(stored(), "ja");
+      await page.reload({ waitUntil: "commit" });
+      await select.filter({ hasText: "日本語" }).waitFor();
+      await snapshot("japanese-stored");
+      proved("choosing Japanese is stored in PostgreSQL as ja and survives a reload");
+
+      response = await choose("English");
+      assert.equal(response.status(), 200);
+      await select.filter({ hasText: "English" }).waitFor();
+      assert.equal(stored(), "en");
+      await snapshot("english-stored");
+      proved("choosing English again is stored as en");
     }
 
     assert.deepEqual(unexpected, [], "the browser asked for something outside the instance");

@@ -3493,6 +3493,7 @@ export const tools: Tool[] = [
 
 // ── Settings ─────────────────────────────────────────────────────────────────
 export const settings: Settings = {
+  output_language: "en",
   traffic_capture: true,
   agent_traffic_binding: false,
   llm_record: false,
