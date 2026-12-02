@@ -8,7 +8,6 @@ const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const [library, origin, phase, directory] = process.argv.slice(2);
-const { chromium } = require(library);
 
 const env = name => {
   const value = process.env["ARTEX_VERIFY_" + name];
@@ -23,12 +22,13 @@ const chromiumPath = () => {
 };
 // Reads the server's own PostgreSQL database: the persistence boundary behind the UI.
 const sql = query =>
-  execFileSync("psql", [env("PSQL"), "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query], { encoding: "utf8" }).trim();
+  execFileSync(env("PSQL_BIN"), [env("PSQL"), "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query], { encoding: "utf8" }).trim();
 
 async function run() {
   const version = env("VERSION");
   const password = env("PASSWORD");
   const statePath = env("STATE");
+  const { chromium } = require(library);
   const browser = await chromium.launch({ executablePath: chromiumPath(), args: ["--no-sandbox"] });
   // The traffic phase continues in the browser profile that finished setup; the others start clean.
   const context = await browser.newContext({
@@ -36,15 +36,29 @@ async function run() {
     serviceWorkers: "block",
     storageState: phase === "traffic" ? statePath : undefined,
   });
-  const unexpected = [];
+  const unexpected = new Set();
   const checks = [];
+  // The browser may talk only to the instance. route() blocks what it can intercept. The
+  // request event also sees the later hops of a redirect, which route() never does, and
+  // routeWebSocket() covers sockets. A hit from any of the three fails the run.
+  const here = new URL(origin).host;
   await context.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
-      unexpected.push(url.origin + url.pathname);
+      unexpected.add(url.origin + url.pathname);
       return route.abort();
     }
     return route.continue();
+  });
+  context.on("request", request => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== origin) unexpected.add(url.origin + url.pathname);
+  });
+  await context.routeWebSocket(/.*/, socket => {
+    const url = new URL(socket.url());
+    if (url.host === here) return socket.connectToServer();
+    unexpected.add(url.origin + url.pathname);
+    return socket.close();
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -56,6 +70,12 @@ async function run() {
     await fs.writeFile(base + ".aria.txt", await page.locator("body").ariaSnapshot());
   };
   const proved = message => checks.push(message);
+  // Evidence of a failure must never replace the failure: the page may already be gone.
+  const capture = async base => {
+    await page.screenshot({ path: base + ".png" }).catch(() => {});
+    const aria = await page.locator("body").ariaSnapshot({ timeout: 5000 }).catch(() => null);
+    if (aria !== null) await fs.writeFile(base + ".aria.txt", aria).catch(() => {});
+  };
   // A sub-feature the rest of the journey can recover from: record its failure and carry on.
   // The phase still fails at the end.
   const failures = [];
@@ -65,24 +85,32 @@ async function run() {
     } catch (error) {
       failures.push(`${id}: ${String(error.message).split("\n")[0]}`);
       await page.waitForLoadState("load").catch(() => {});
-      await page.screenshot({ path: path.join(directory, `${phase}-failure-${id}.png`) }).catch(() => {});
-      await fs
-        .writeFile(path.join(directory, `${phase}-failure-${id}.aria.txt`), await page.locator("body").ariaSnapshot())
-        .catch(() => {});
+      await capture(path.join(directory, `${phase}-failure-${id}`));
     }
   };
   const at = pathname =>
     page.waitForFunction(expected => window.location.pathname.replace(/\/$/, "") === expected, pathname);
   const answer = (method, pathname) =>
     page.waitForResponse(r => r.request().method() === method && new URL(r.url()).pathname === pathname);
-  const sessionCookie = async () => (await context.cookies()).some(cookie => cookie.name === "artex_token");
+  // The session is the bearer token in local storage. The cookie of the same name is only
+  // a marker for the route guard, so both are read.
+  const session = async () => ({
+    token: await page.evaluate(() => window.localStorage.getItem("artex_token")),
+    marker: (await context.cookies()).some(cookie => cookie.name === "artex_token"),
+  });
+  const noSession = async () => {
+    const { token, marker } = await session();
+    return !token && !marker;
+  };
   const initialized = async () => (await (await context.request.get(origin + "/api/auth/status")).json()).initialized;
   // Signed in means the task list of the build this run made, not any page that answers.
   const signedIn = async () => {
     await at("/function/tasks");
     await page.getByRole("button", { name: "新規タスク", exact: true }).waitFor();
     await page.getByText(`バージョン · ${version}`).waitFor();
-    assert.ok(await sessionCookie(), "no artex_token cookie after sign-in");
+    const { token, marker } = await session();
+    assert.ok(token && token.split(".").length === 3, "no bearer token in local storage after sign-in");
+    assert.ok(marker, "no artex_token marker cookie after sign-in");
   };
   let failed = null;
   let lastUrl = "";
@@ -109,7 +137,7 @@ async function run() {
       await token.waitFor();
       assert.equal(await initialized(), false);
       assert.equal(sql("SELECT count(*) FROM settings WHERE key = 'auth.password_hash'"), "0");
-      assert.equal(await sessionCookie(), false);
+      assert.ok(await noSession(), "a session was left behind");
       await snapshot("wrong-token-rejected");
       proved("a wrong setup token is refused (403) and stores nothing");
 
@@ -148,6 +176,9 @@ async function run() {
       await agree.waitFor();
       assert.ok(await agree.isDisabled());
       await terms.getByRole("heading", { name: /第1条/ }).hover();
+      await page.mouse.wheel(0, 200);
+      await page.waitForTimeout(300);
+      assert.ok(await agree.isDisabled(), "a partial scroll unlocked the terms");
       for (let i = 0; i < 40 && (await agree.isDisabled()); i += 1) {
         await page.mouse.wheel(0, 4000);
         await page.waitForTimeout(100);
@@ -156,7 +187,7 @@ async function run() {
       await agree.click();
       await terms.waitFor({ state: "hidden" });
       assert.ok(await page.getByRole("checkbox").isChecked());
-      proved("the terms can be accepted only after scrolling them to the end");
+      proved("the terms dialog unlocks its agree button only once the text is scrolled to the end, and agreeing ticks the checkbox");
 
       await sub("login-wrong-password", async () => {
         await field.fill(password + "-wrong");
@@ -167,7 +198,7 @@ async function run() {
           throw new Error(`"${message}" was not on the page 5s after the 401 (now at ${page.url()})`);
         });
         await at("/login");
-        assert.equal(await sessionCookie(), false);
+        assert.ok(await noSession(), "a session was left behind");
         await snapshot("wrong-password-rejected");
         proved("a wrong password is refused (401) with a visible message and leaves no session");
       });
@@ -190,7 +221,7 @@ async function run() {
       await page.getByRole("menuitem", { name: "ログアウト" }).click();
       await at("/login");
       await page.getByRole("heading", { name: "ログイン" }).waitFor();
-      assert.equal(await sessionCookie(), false);
+      assert.ok(await noSession(), "a session was left behind");
       await page.goto(origin + "/function/tasks/", { waitUntil: "commit" });
       await at("/login");
       await snapshot("signed-out");
@@ -230,7 +261,11 @@ async function run() {
       await snapshot("traffic-before");
 
       // The product's own instruction for a tool: send it through the recording proxy.
-      const body = execFileSync("curl", ["-fsS", "--noproxy", "", "-x", proxy, target], { encoding: "utf8" });
+      // Bounded twice: a proxy that accepts and never answers must fail the run, not hang it.
+      const body = execFileSync("curl", ["-fsS", "--max-time", "20", "--noproxy", "", "-x", proxy, target], {
+        encoding: "utf8",
+        timeout: 30000,
+      });
       assert.equal(body.trim(), content);
       const served = await fs.readFile(env("TARGET_LOG"), "utf8");
       assert.ok(served.includes(`"GET /${file} HTTP/1.1" 200`), "the loopback origin never served the request");
@@ -253,20 +288,17 @@ async function run() {
       proved("the Traffic page lists the exchange and shows its recorded request line and response body");
     }
 
-    assert.deepEqual(unexpected, [], "the browser asked for something outside the instance");
+    assert.deepEqual([...unexpected], [], "the browser asked for something outside the instance");
     assert.deepEqual(failures, [], "sub-features failed");
   } catch (error) {
     failed = error;
-    await page.screenshot({ path: path.join(directory, `${phase}-failure.png`) }).catch(() => {});
-    await fs
-      .writeFile(path.join(directory, `${phase}-failure.aria.txt`), await page.locator("body").ariaSnapshot())
-      .catch(() => {});
+    await capture(path.join(directory, `${phase}-failure`));
   } finally {
     lastUrl = page.url();
     await context.tracing.stop({ path: path.join(directory, `trace-${phase}.zip`) }).catch(() => {});
-    await browser.close();
+    await browser.close().catch(() => {});
   }
-  const result = { phase, passed: !failed, origin, version, checks, failures, unexpected, url: lastUrl };
+  const result = { phase, passed: !failed, origin, version, checks, failures, unexpected: [...unexpected], url: lastUrl };
   if (failed) result.error = String(failed.stack || failed);
   await fs.writeFile(path.join(directory, `result-${phase}.json`), JSON.stringify(result, null, 2) + "\n");
   if (failed) throw failed;
@@ -274,5 +306,13 @@ async function run() {
 
 run().catch(error => {
   console.error(error);
+  // A failure before the journey began (no Chromium, a missing variable) still leaves a result.
+  const file = path.join(directory || ".", `result-${phase}.json`);
+  if (directory && !fsSync.existsSync(file)) {
+    const result = { phase, passed: false, origin, checks: [], failures: [], unexpected: [], error: String(error.stack || error) };
+    try {
+      fsSync.writeFileSync(file, JSON.stringify(result, null, 2) + "\n");
+    } catch {}
+  }
   process.exit(1);
 });

@@ -8,68 +8,82 @@ root=$(git -C "$scripts" rev-parse --show-toplevel)
 feature=${1:-setup}
 case "$feature" in setup|login|traffic) ;; *) echo "Usage: verify [setup|login|traffic]" >&2; exit 2;; esac
 
-evidence_root=${ARTEX_EVIDENCE_DIR:-/data/workspace/artex-verification}
-mkdir -p "$evidence_root"
-evidence=$(mktemp -d "$(cd "$evidence_root" && pwd)/server-$feature.XXXXXXXX")
-# The agent executor (uid 10001 when the server runs as root) must be able to reach
-# the binary, or the isolation self-test stops the start. Secrets inside stay private.
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/artex-verify.XXXXXXXX")
-chmod 755 "$scratch"
-
+# Find the tools before creating anything, so a missing one leaves nothing behind.
 pg_bin=${ARTEX_PG_BIN:-}
 if [[ -z "$pg_bin" ]]; then
   if command -v initdb >/dev/null 2>&1; then pg_bin=$(dirname "$(command -v initdb)")
-  else pg_bin=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi
+  else pg_bin=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1 || true); fi
 fi
 [[ -x "$pg_bin/initdb" && -x "$pg_bin/pg_ctl" ]] || { echo "PostgreSQL server binaries (initdb, pg_ctl) not found. Set ARTEX_PG_BIN." >&2; exit 1; }
-# PostgreSQL refuses to run as root, so a root caller hands the cluster to an
-# unprivileged OS user, who also has to own (and reach) its directory.
-if [[ $(id -u) -eq 0 ]]; then
-  pg_user=${ARTEX_PG_OS_USER:-postgres}
-  as_pg() { runuser -u "$pg_user" -- "$@"; }
-  pgdir=$(as_pg mktemp -d "${TMPDIR:-/tmp}/artex-verify-pg.XXXXXXXX")
-else
-  as_pg() { "$@"; }
-  pgdir=$scratch/pg
-  mkdir "$pgdir"
-fi
+psql_bin=$pg_bin/psql
+[[ -x "$psql_bin" ]] || psql_bin=$(command -v psql || true)
+[[ -n "$psql_bin" ]] || { echo "psql not found in $pg_bin or PATH." >&2; exit 1; }
 
+evidence_root=${ARTEX_EVIDENCE_DIR:-/data/workspace/artex-verification}
+mkdir -p "$evidence_root" 2>/dev/null || { echo "Cannot create $evidence_root. Set ARTEX_EVIDENCE_DIR to a directory you can write." >&2; exit 1; }
+evidence=$(mktemp -d "$(cd "$evidence_root" && pwd)/server-$feature.XXXXXXXX")
+
+scratch=
+pgdir=
 server_pid=
 origin_pid=
 pg_started=
+as_pg() { "$@"; }
 stop_server() {
   if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; server_pid=; fi
 }
 cleanup() {
+  # A second Ctrl-C must not cut the teardown short and strand the database.
+  trap '' INT TERM
   stop_server
   if [[ -n "$origin_pid" ]]; then kill "$origin_pid" 2>/dev/null || true; wait "$origin_pid" 2>/dev/null || true; fi
   if [[ -n "$pg_started" ]]; then as_pg "$pg_bin/pg_ctl" -D "$pgdir/data" -m fast -w stop >/dev/null 2>&1 || true; fi
-  cp "$pgdir/pg.log" "$evidence/pg.log" 2>/dev/null || true
-  rm -rf -- "$scratch" "$pgdir"
+  if [[ -n "$pgdir" ]]; then cp "$pgdir/pg.log" "$evidence/pg.log" 2>/dev/null || true; rm -rf -- "$pgdir"; fi
+  if [[ -n "$scratch" ]]; then rm -rf -- "$scratch"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
 echo "Evidence: $evidence"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/artex-verify.XXXXXXXX")
+# Everything another local user has no business reading lives here: the source copy,
+# the browser profile with the administrator's session, the driver's dependencies.
+private=$scratch/private
+mkdir -m 700 "$private"
+if [[ $(id -u) -eq 0 ]]; then
+  # As root the server drops agent processes to an executor uid, which must reach the
+  # binary or the isolation self-test stops the start. Only then is scratch opened up.
+  chmod 755 "$scratch"
+  # PostgreSQL refuses to run as root, so the cluster goes to an unprivileged OS user,
+  # who also has to own (and reach) its directory.
+  pg_user=${ARTEX_PG_OS_USER:-postgres}
+  as_pg() { runuser -u "$pg_user" -- "$@"; }
+  pgdir=$(as_pg mktemp -d "${TMPDIR:-/tmp}/artex-verify-pg.XXXXXXXX")
+else
+  pgdir=$scratch/pg
+  mkdir "$pgdir"
+fi
+
 free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(18))'; }
 revision=$(git -C "$root" rev-parse HEAD)
 echo "$revision" > "$evidence/revision.txt"
 git -C "$root" status --short > "$evidence/working-tree.txt"
 
-# --- PostgreSQL: a private cluster on loopback with password auth ---------------
+# --- PostgreSQL: a private cluster on loopback TCP with password auth ------------
 pg_password=$(secret)
 as_pg sh -c 'umask 077; cat > "$1"' sh "$pgdir/pw" <<< "$pg_password"
 as_pg "$pg_bin/initdb" -D "$pgdir/data" -U artex --auth=scram-sha-256 --pwfile="$pgdir/pw" -E UTF8 --locale=C > "$evidence/initdb.log" 2>&1
-as_pg mkdir "$pgdir/sock"
 pg_port=$(free_port)
 pg_started=1
+# No Unix socket: nothing here uses one, and its path would cap how long TMPDIR may be.
 as_pg "$pg_bin/pg_ctl" -D "$pgdir/data" -l "$pgdir/pg.log" -w \
-  -o "-p $pg_port -c listen_addresses=127.0.0.1 -c unix_socket_directories=$pgdir/sock" start >> "$evidence/initdb.log" 2>&1
+  -o "-p $pg_port -c listen_addresses=127.0.0.1 -c unix_socket_directories=" start >> "$evidence/initdb.log" 2>&1 \
+  || { echo "PostgreSQL did not start; see $evidence/initdb.log and pg.log" >&2; exit 1; }
 export PGPASSWORD=$pg_password
 psql_url="postgres://artex@127.0.0.1:$pg_port"
-psql "$psql_url/postgres?sslmode=disable" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE artex'
+"$psql_bin" "$psql_url/postgres?sslmode=disable" -X -q -v ON_ERROR_STOP=1 -c 'CREATE DATABASE artex'
 dsn="postgres://artex:$pg_password@127.0.0.1:$pg_port/artex?sslmode=disable"
 
 # --- Build: the working tree's own frontend, embedded into one binary ------------
@@ -80,21 +94,21 @@ if [[ -n "${ARTEX_VERIFY_BIN:-}" ]]; then
   version=
   echo "REUSED $ARTEX_VERIFY_BIN: not built from this working tree" | tee "$evidence/binary.txt"
 else
-  mkdir "$scratch/src"
+  mkdir "$private/src"
   # Tracked and new source files, including pending edits; never builds, dependencies or .env files.
   (cd "$root" && git ls-files -co --exclude-standard -z \
     | python3 -c 'import os, sys; sys.stdout.buffer.write(b"".join(p + b"\0" for p in sys.stdin.buffer.read().split(b"\0") if p and os.path.lexists(p)))' \
-    | tar --null -T - -cf -) | tar -C "$scratch/src" -xf -
-  (cd "$scratch/src/web" && npm ci --ignore-scripts --no-audit --no-fund) > "$evidence/install.log" 2>&1
-  (cd "$scratch/src/web" && env -u NEXT_PUBLIC_MOCK NEXT_TELEMETRY_DISABLED=1 npm run build:static) > "$evidence/web-build.log" 2>&1
-  mkdir -p "$scratch/src/server/webui/dist"
-  cp -a "$scratch/src/web/out/." "$scratch/src/server/webui/dist/"
-  (cd "$scratch/src" && CGO_ENABLED=0 go build -tags embedui -trimpath -ldflags "-X main.version=$version" -o "$scratch/artex" ./cmd/artex) > "$evidence/go-build.log" 2>&1
+    | tar --null -T - -cf -) | tar -C "$private/src" -xf -
+  (cd "$private/src/web" && npm ci --ignore-scripts --no-audit --no-fund) > "$evidence/install.log" 2>&1
+  (cd "$private/src/web" && env -u NEXT_PUBLIC_MOCK NEXT_TELEMETRY_DISABLED=1 npm run build:static) > "$evidence/web-build.log" 2>&1
+  mkdir -p "$private/src/server/webui/dist"
+  cp -a "$private/src/web/out/." "$private/src/server/webui/dist/"
+  (cd "$private/src" && CGO_ENABLED=0 go build -tags embedui -trimpath -ldflags "-X main.version=$version" -o "$scratch/artex" ./cmd/artex) > "$evidence/go-build.log" 2>&1
   echo "built from $revision plus the working tree changes in working-tree.txt" > "$evidence/binary.txt"
 fi
-sha256sum "$scratch/artex" | cut -d' ' -f1 >> "$evidence/binary.txt"
+python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$scratch/artex" >> "$evidence/binary.txt"
 cp -a "$root/skills" "$scratch/skills"
-npm install --prefix "$scratch/browser" --no-audit --no-fund playwright-core@1.65.1 >> "$evidence/install.log" 2>&1
+npm install --prefix "$private/browser" --no-audit --no-fund playwright-core@1.65.1 >> "$evidence/install.log" 2>&1
 
 # --- Launch ----------------------------------------------------------------------
 port=$(free_port)
@@ -102,14 +116,20 @@ proxy_port=$(free_port)
 origin="http://127.0.0.1:$port"
 setup_token=$(secret)
 admin_password=$(secret)
-mkdir "$scratch/data" "$scratch/keys" "$scratch/home"
+# tmp: the server's own temporary files stay inside scratch and go away with it.
+mkdir "$scratch/data" "$scratch/keys" "$scratch/home" "$scratch/tmp"
+chmod 755 "$scratch/tmp"
+# env -i: no model key, proxy or config from the caller's shell reaches the server.
+server_env=(PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 TMPDIR="$scratch/tmp"
+  ARTEX_PG_DSN="$dsn" ARTEX_SETUP_TOKEN="$setup_token" ARTEX_JWT_KEY_DIR="$scratch/keys"
+  ARTEX_SKILL_DIR="$scratch/skills" ARTEX_CONFIG="$scratch/config.json")
+# Without root the server cannot isolate agents and refuses to start unless told that
+# is acceptable. It is here: no model is configured, so no agent ever runs.
+[[ $(id -u) -eq 0 ]] || server_env+=(ARTEX_ALLOW_UNISOLATED=1)
 log_from=0
 start_server() {
   [[ -f "$evidence/server.log" ]] && log_from=$(wc -l < "$evidence/server.log")
-  # env -i: no model key, proxy or config from the caller's shell reaches the server.
-  (cd "$scratch" && exec env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
-    ARTEX_PG_DSN="$dsn" ARTEX_SETUP_TOKEN="$setup_token" ARTEX_JWT_KEY_DIR="$scratch/keys" \
-    ARTEX_SKILL_DIR="$scratch/skills" ARTEX_CONFIG="$scratch/config.json" \
+  (cd "$scratch" && exec env -i "${server_env[@]}" \
     "$scratch/artex" -addr "127.0.0.1:$port" -proxy "127.0.0.1:$proxy_port" -data "$scratch/data") >> "$evidence/server.log" 2>&1 &
   server_pid=$!
   local i
@@ -128,25 +148,25 @@ doctor() {
   check() { "$@" >> "$out" 2>&1 || { echo "Doctor failed at: $*" | tee -a "$out" >&2; echo "See $out and $evidence/server.log" >&2; exit 1; }; }
   echo "== doctor $(date -u +%FT%TZ) ==" >> "$out"
   # Only the lines of the current start count; a restart appends to the same log.
-  tail -n "+$((log_from + 1))" "$evidence/server.log" > "$scratch/start.log"
+  tail -n "+$((log_from + 1))" "$evidence/server.log" > "$private/start.log"
   check kill -0 "$server_pid"
   check test "$(curl -fsS --noproxy '*' "$origin/api/ready")" = '{"ready":true}'
   # Our build, on the ports this run picked.
-  check grep -F "ARTEX backend listening version=$version addr=127.0.0.1:$port" "$scratch/start.log"
-  check grep -F "recording proxy on 127.0.0.1:$proxy_port" "$scratch/start.log"
+  check grep -F "ARTEX backend listening version=$version addr=127.0.0.1:$port" "$private/start.log"
+  check grep -F "recording proxy on 127.0.0.1:$proxy_port" "$private/start.log"
   # No model is configured, so no agent can act on anything during the drive.
-  check grep -F 'no LLM provider configured' "$scratch/start.log"
-  check psql "$psql_url/artex?sslmode=disable" -X -At -c "SELECT 'settings rows: ' || count(*) FROM settings"
+  check grep -F 'no LLM provider configured' "$private/start.log"
+  check "$psql_bin" "$psql_url/artex?sslmode=disable" -X -At -c "SELECT 'settings rows: ' || count(*) FROM settings"
   check curl -fsS --noproxy '*' "$origin/api/auth/status"
-  if grep -qF '[isolation] self-test passed' "$scratch/start.log"; then isolation=isolated; fi
+  if grep -qF '[isolation] self-test passed' "$private/start.log"; then isolation=isolated; fi
   printf '\npid %s alive, ready, isolation: %s\n' "$server_pid" "$isolation" >> "$out"
 }
 
 drive() {
   ARTEX_VERIFY_VERSION="$version" ARTEX_VERIFY_SETUP_TOKEN="$setup_token" ARTEX_VERIFY_PASSWORD="$admin_password" \
-  ARTEX_VERIFY_PSQL="$psql_url/artex?sslmode=disable" ARTEX_VERIFY_STATE="$scratch/browser-state.json" \
+  ARTEX_VERIFY_PSQL_BIN="$psql_bin" ARTEX_VERIFY_PSQL="$psql_url/artex?sslmode=disable" ARTEX_VERIFY_STATE="$private/browser-state.json" \
   ARTEX_VERIFY_PROXY="http://127.0.0.1:$proxy_port" ARTEX_VERIFY_TARGET="${target:-}" ARTEX_VERIFY_TARGET_LOG="${target_log:-}" \
-    node "$scripts/drive.cjs" "$scratch/browser/node_modules/playwright-core" "$origin" "$1" "$evidence"
+    node "$scripts/drive.cjs" "$private/browser/node_modules/playwright-core" "$origin" "$1" "$evidence"
 }
 
 start_server
@@ -167,19 +187,23 @@ case "$feature" in
     ;;
   traffic)
     # A loopback origin this run owns is the only target the proxy is pointed at.
-    mkdir "$scratch/target"
+    mkdir "$private/target"
     marker="marker-$(basename "$evidence" | tr -c 'A-Za-z0-9\n' '-')"
-    echo "$marker" > "$scratch/target/$marker.txt"
+    echo "$marker" > "$private/target/$marker.txt"
     target_log=$evidence/target-origin.log
-    python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$scratch/target" > "$target_log" 2>&1 &
+    # Create the log here: the background job's own redirection may not have run yet
+    # when the loop below first reads it.
+    : > "$target_log"
+    python3 -u -m http.server 0 --bind 127.0.0.1 --directory "$private/target" >> "$target_log" 2>&1 &
     origin_pid=$!
+    target_port=
     for ((i = 0; i < 100; i++)); do
       target_port=$(sed -n 's/^Serving HTTP on 127.0.0.1 port \([0-9]*\).*/\1/p' "$target_log")
       [[ -n "$target_port" ]] && break
-      kill -0 "$origin_pid"
+      kill -0 "$origin_pid" 2>/dev/null || break
       sleep .1
     done
-    [[ -n "$target_port" ]]
+    [[ -n "$target_port" ]] || { echo "The loopback origin did not start; see $target_log" >&2; exit 1; }
     target="http://127.0.0.1:$target_port/$marker.txt"
     drive setup
     drive traffic
