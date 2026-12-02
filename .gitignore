@@ -28,9 +28,10 @@ web/next-env.d.ts
 .DS_Store
 Thumbs.db
 
-# claude code local state (settings.json is shared: it declares the project's plugins)
+# claude code local state (shared: settings.json declares the project's plugins, skills/ links project skills)
 .claude/*
 !.claude/settings.json
+!.claude/skills/
 
 # single-binary artifact with embedded frontend
 /artex
