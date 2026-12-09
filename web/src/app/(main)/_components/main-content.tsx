@@ -9,16 +9,13 @@ import { X } from "lucide-react";
 import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { useCurrentUser } from "@/hooks/use-current-user";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn } from "@/lib/utils";
 
-import { AccountSwitcher } from "./sidebar/account-switcher";
-import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
-import { ThemeSwitcher } from "./sidebar/theme-switcher";
+import { TargetGatePostureBanner } from "./target-gate-posture-banner";
 
 // Task detail pages stay as-is: they bring their own header/Tabs and padding, so no extra global header or padding is stacked here.
 function isFullBleed(pathname: string) {
@@ -39,9 +36,7 @@ const RELEASES_URL = "https://github.com/BaaRai/ARTEX/releases";
 const UPDATE_DISMISSED_KEY = "artex-update-dismissed";
 
 export function MainContent({ children }: { children: ReactNode }) {
-  const currentUser = useCurrentUser();
   const pathname = usePathname();
-  const [version, setVersion] = useState("");
   // Only set when the backend has the opt-in update check on (ARTEX_UPDATE_CHECK) and found a newer release.
   const [latest, setLatest] = useState("");
   // Set when the server started with agent isolation degraded (server/isolation.go): the self-test failure.
@@ -51,16 +46,11 @@ export function MainContent({ children }: { children: ReactNode }) {
     api
       .health()
       .then((h) => {
-        const v = (h.version ?? "").replace(/^v(?=\d)/, "");
-        // A local "dev" build still identifies its source revision when the Go
-        // VCS stamp (or -X main.revision) is present.
-        const commit = h.build?.commit ?? "";
-        setVersion(v === "dev" && commit ? `${v} (${commit.slice(0, 7)})` : v);
         const l = h.latest_version ?? "";
         setLatest(l && getLocalStorageValue(UPDATE_DISMISSED_KEY) !== l ? l : "");
         setDegraded(h.isolation?.mode === "degraded" ? (h.isolation.reason ?? "") : null);
       })
-      .catch(() => setVersion(""));
+      .catch(() => undefined);
   }, []);
 
   // Not dismissible: it stays as long as the server runs without agent isolation.
@@ -100,6 +90,7 @@ export function MainContent({ children }: { children: ReactNode }) {
     return (
       <>
         {isolationBanner}
+        <TargetGatePostureBanner />
         {updateBanner}
         {children}
       </>
@@ -109,6 +100,7 @@ export function MainContent({ children }: { children: ReactNode }) {
   return (
     <>
       {isolationBanner}
+      <TargetGatePostureBanner />
       {updateBanner}
       <header
         className={cn(
@@ -125,17 +117,7 @@ export function MainContent({ children }: { children: ReactNode }) {
             />
             <SearchDialog />
           </div>
-          <div className="flex items-center gap-2">
-            {version && (
-              <span className="font-medium text-muted-foreground text-xs tabular-nums">
-                {t("Version · {version}", { version })}
-              </span>
-            )}
-            <InterfaceModeToggle />
-            <LayoutControls />
-            <ThemeSwitcher />
-            <AccountSwitcher users={[currentUser]} />
-          </div>
+          <InterfaceModeToggle />
         </div>
       </header>
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">

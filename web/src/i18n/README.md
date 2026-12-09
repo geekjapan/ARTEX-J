@@ -5,7 +5,7 @@ components, module constants, toasts and non-React helpers; missing keys fall ba
 to English. Keep keys, `{name}` placeholders, HTML formatting tags, Go template
 actions and literal command/API examples intact when adding translations.
 
-The registered locales are English (`en`), Japanese (`ja`), Turkish (`tr`),
+The registered locales are English (`en`), Japanese (`ja`), Turkish (`tr`), French (`fr`),
 Brazilian Portuguese (`pt-BR`), Simplified Chinese (`zh-CN`) and Vietnamese (`vi`).
 The Preferences language control renders `LOCALES` directly. A saved
 `artex.locale` browser preference takes priority over browser language detection;

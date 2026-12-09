@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -12,6 +12,7 @@ import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { isModernInterface } from "@/lib/preferences/interface-mode";
 
+import { initialSetupPageState, setupPageReducer } from "./_state/setup-page.reducer";
 import ClassicSetup from "./classic-setup";
 
 export default function SetupPage() {
@@ -32,29 +33,26 @@ function RequiredLabel({ htmlFor, children }: { htmlFor: string; children: React
 
 function ModernSetup() {
   const router = useRouter();
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [setupToken, setSetupToken] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [state, dispatch] = useReducer(setupPageReducer, initialSetupPageState);
+  const { password, confirm, setupToken } = state.form;
   const [complete, setComplete] = useState(false);
-  const [checking, setChecking] = useState(true);
   // when the initialization state cannot be fetched, do not default to "not initialized" — that would show the setup form to an
   // instance that already has a password, and following it would overwrite the original. Close the entrance instead.
-  const [unavailable, setUnavailable] = useState(false);
+  const { checking, unavailable, submitting: loading, error } = state.status;
 
   useEffect(() => {
     api
       .authStatus()
       .then(({ initialized }) => {
         if (initialized) router.replace("/login");
-        else setChecking(false);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : t("Unable to connect to the backend service"));
-        setUnavailable(true);
-        setChecking(false);
-      });
+        dispatch({
+          type: "statusCheckFailed",
+          error: err instanceof Error ? err.message : t("Unable to connect to the backend service"),
+        });
+      })
+      .finally(() => dispatch({ type: "statusChecked" }));
   }, [router]);
 
   const [failedAttempts, setFailedAttempts] = useState(0);
@@ -90,23 +88,20 @@ function ModernSetup() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (issues.length) {
-      setError("");
+      dispatch({ type: "validationFailed", error: "" });
       setFailedAttempts((attempt) => attempt + 1);
       return;
     }
-    setLoading(true);
-    setError("");
+    dispatch({ type: "submitStarted" });
     try {
       const { token } = await api.initPassword(password, setupToken.trim());
       auth.setToken(token);
-      setPassword("");
-      setConfirm("");
-      setSetupToken("");
+      dispatch({ type: "formFieldChanged", patch: { password: "", confirm: "", setupToken: "" } });
       setComplete(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Initialization failed"));
+      dispatch({ type: "submitFailed", error: err instanceof Error ? err.message : t("Initialization failed") });
     } finally {
-      setLoading(false);
+      dispatch({ type: "submitFinished" });
     }
   }
 
@@ -213,7 +208,7 @@ function ModernSetup() {
                   aria-describedby={failedAttempts && tokenError ? "token-help setup-token-error" : "token-help"}
                   required
                   value={setupToken}
-                  onChange={(e) => setSetupToken(e.target.value)}
+                  onChange={(e) => dispatch({ type: "formFieldChanged", patch: { setupToken: e.target.value } })}
                   placeholder={t("Printed in the server log at startup")}
                   autoComplete="off"
                 />
@@ -237,7 +232,7 @@ function ModernSetup() {
                   required
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => dispatch({ type: "formFieldChanged", patch: { password: e.target.value } })}
                   placeholder={t("At least 12 characters")}
                   autoComplete="new-password"
                 />
@@ -257,7 +252,7 @@ function ModernSetup() {
                   required
                   type="password"
                   value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
+                  onChange={(e) => dispatch({ type: "formFieldChanged", patch: { confirm: e.target.value } })}
                   placeholder={t("Enter the password again")}
                   autoComplete="new-password"
                 />
