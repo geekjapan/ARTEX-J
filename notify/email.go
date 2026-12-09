@@ -12,6 +12,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,10 +61,8 @@ func (emailChannel) Validate(cfg map[string]any) error {
 	if len(cfgStrings(cfg, "to")) == 0 {
 		return errors.New("at least one recipient address is required")
 	}
-	for _, rcpt := range cfgStrings(cfg, "to") {
-		if hasLineBreak(rcpt) {
-			return errors.New("recipient address must not contain line breaks")
-		}
+	if slices.ContainsFunc(cfgStrings(cfg, "to"), hasLineBreak) {
+		return errors.New("recipient address must not contain line breaks")
 	}
 	if _, err := senderAddress(cfgString(cfg, "from")); err != nil {
 		return err
@@ -242,10 +241,8 @@ func buildEmailMessage(from string, to []string, m Message) (string, error) {
 	if hasLineBreak(from) {
 		return "", errors.New("sender address must not contain line breaks")
 	}
-	for _, rcpt := range to {
-		if hasLineBreak(rcpt) {
-			return "", errors.New("recipient address must not contain line breaks")
-		}
+	if slices.ContainsFunc(to, hasLineBreak) {
+		return "", errors.New("recipient address must not contain line breaks")
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "From: %s\r\n", from)

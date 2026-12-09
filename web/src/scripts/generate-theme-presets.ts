@@ -11,7 +11,7 @@
  * - During local development, run manually after adding any new theme preset:
  *     npm run generate:presets
  * - Ensure that each new CSS preset includes `label:` and `value:` comments.
- * - This generation step is currently automated using a Husky pre-commit hook.
+ * - This generation step is currently automated using a Husky pre-push hook.
  * - You may optionally integrate it directly into a build step if preferred.
  */
 
@@ -90,9 +90,13 @@ const defaultPrimary = {
 
 presets.unshift({ label: "Default", value: "default", primary: defaultPrimary });
 
+// The built-in preset is the only label shown in the UI language: emit it as t("Default")
+// so regenerating does not overwrite the translation call in theme.ts.
+const presetsSource = JSON.stringify(presets, null, 2).replace('"label": "Default"', '"label": t("Default")');
+
 const generatedBlock = `// --- generated:themePresets:start ---
 
-export const THEME_PRESET_OPTIONS = ${JSON.stringify(presets, null, 2).replace('"label": "Default"', '"label": t("Default")')} as const;
+export const THEME_PRESET_OPTIONS = ${presetsSource} as const;
 
 export const THEME_PRESET_VALUES = THEME_PRESET_OPTIONS.map((p) => p.value);
 
