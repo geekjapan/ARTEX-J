@@ -15,6 +15,13 @@ import (
 // server test suite so cross-package DELETE cleanup races with db/agent
 // packages are avoided when running `go test ./...`.
 func TestMain(m *testing.M) {
+	// The executor tests (execpriv_root_linux_test.go) start this binary as the bash
+	// shim and as the MCP drop shim, the way cmd/artex's main does.
+	RunExecShimIfRequested(os.Args)
+
+	// Set after the shim dispatch: a variable set before it would reach the isolation
+	// probe, which rejects anything outside the agent environment allowlist.
+	//
 	// server.New starts the realtime notifier's background delivery loop
 	// (notifyTick) unless this env var is set. The notify integration tests
 	// drive stepRealtime/stepDigest directly (see newNotifyFixture) and only
@@ -30,9 +37,6 @@ func TestMain(m *testing.M) {
 
 	os.Setenv("ARTEX_LANG", "en")
 
-	// The executor tests (execpriv_root_linux_test.go) start this binary as the bash
-	// shim and as the MCP drop shim, the way cmd/artex's main does.
-	RunExecShimIfRequested(os.Args)
 	// Norma keeps background-task output in os.TempDir()/norma. The tests get a temp
 	// directory of their own, so a session they start never writes the host's
 	// <temp>/norma. It is world-writable and sticky like /tmp: MkdirTemp makes it
