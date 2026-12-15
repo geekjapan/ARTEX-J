@@ -107,11 +107,21 @@ async function run() {
   const signedIn = async () => {
     await at("/function/tasks");
     await page.getByRole("button", { name: "新規タスク", exact: true }).waitFor();
-    await page.getByText(`バージョン · ${version}`).waitFor();
     const { token, marker } = await session();
     assert.ok(token && token.split(".").length === 3, "no bearer token in local storage after sign-in");
     assert.ok(marker, "no artex_token marker cookie after sign-in");
   };
+  // The version string lives in the Preferences popover of the account menu.
+  const account = () => page.getByRole("button", { name: "ARTEX", exact: true });
+  const sameBuild = async () => {
+    await account().click();
+    await page.getByRole("menuitem", { name: "環境設定" }).click();
+    await page.getByText(`バージョン · ${version}`).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByText(`バージョン · ${version}`).waitFor({ state: "hidden" });
+  };
+  // The password hash is on the row of the built-in administrator, not in settings.
+  const storedHash = () => sql("SELECT coalesce(password_hash, '') FROM users WHERE lower(username) = 'artex'");
   let failed = null;
   let lastUrl = "";
   try {
@@ -124,7 +134,7 @@ async function run() {
       const token = page.getByLabel("セットアップトークン");
       const submit = page.getByRole("button", { name: "パスワードを設定してログイン" });
       assert.equal(await initialized(), false);
-      assert.equal(sql("SELECT count(*) FROM settings WHERE key = 'auth.password_hash'"), "0");
+      assert.equal(storedHash(), "");
       await snapshot("doctor-first-run");
       proved("a fresh database sends the root URL to /setup with no password stored");
 
@@ -136,7 +146,7 @@ async function run() {
       await at("/setup");
       await token.waitFor();
       assert.equal(await initialized(), false);
-      assert.equal(sql("SELECT count(*) FROM settings WHERE key = 'auth.password_hash'"), "0");
+      assert.equal(storedHash(), "");
       assert.ok(await noSession(), "a session was left behind");
       await snapshot("wrong-token-rejected");
       proved("a wrong setup token is refused (403) and stores nothing");
@@ -145,7 +155,8 @@ async function run() {
       [response] = await Promise.all([answer("POST", "/api/auth/init"), submit.click()]);
       assert.equal(response.status(), 200);
       await signedIn();
-      const hash = sql("SELECT value FROM settings WHERE key = 'auth.password_hash'");
+      await sameBuild();
+      const hash = storedHash();
       assert.match(hash, /^\$2[aby]\$\d\d\$.{53}$/);
       assert.ok(!hash.includes(password));
       assert.equal(await initialized(), true);
@@ -212,12 +223,13 @@ async function run() {
       const [response] = await Promise.all([answer("POST", "/api/auth/login"), signIn.click()]);
       assert.equal(response.status(), 200);
       await signedIn();
+      await sameBuild();
       await page.reload({ waitUntil: "commit" });
       await signedIn();
       await snapshot("signed-in");
       proved("the right password signs in and the session survives a reload");
 
-      await page.getByRole("button", { name: "A ARTEX" }).click();
+      await account().click();
       await page.getByRole("menuitem", { name: "ログアウト" }).click();
       await at("/login");
       await page.getByRole("heading", { name: "ログイン" }).waitFor();

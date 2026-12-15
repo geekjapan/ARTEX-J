@@ -1,12 +1,12 @@
 # ARTEX server verification map
 
-This directory is the maintained source for verifying user-facing behavior that needs the real server: authentication, values stored in PostgreSQL and the recording proxy. Read this index, then use the matching feature file as the recipe. Screen-only behavior that the frontend mock can show belongs to the map at `.agents/skills/verify-artex/features/README.md` from the repository root.
+This directory is the maintained source for verifying user-facing behavior that needs the real server: authentication, values stored in PostgreSQL and the recording proxy. Read this index, then use the matching feature file as the recipe.
 
 ## Baseline
 
 - Every journey starts from first run: an empty `artex` database, no administrator password, no model configured and traffic capture off.
 - `scripts/verify <journey>` builds the working tree, launches one disposable instance, runs the doctor and drives the journey in a clean `ja-JP` Chromium context. Never drive an instance the helper did not start.
-- The interface is the classic one, which is the default. The header must show the version string of the run before a page counts as the instance under test.
+- The version string of the run must appear in **環境設定**, opened from the account menu, before the instance counts as the one under test. The setup and login journeys check it after their first sign-in.
 - A journey that needs an administrator performs the first-run setup through the page first. There is no seeded account.
 
 ## Proof and skip reporting
@@ -24,4 +24,4 @@ This directory is the maintained source for verifying user-facing behavior that 
 | [Traffic capture and the recording proxy](traffic.md) | System settings capture switch, Traffic page, a client sent through the proxy | traffic |
 | [Output language](language.md) | System settings output language control | language |
 
-A passing journey proves only its mapped behavior. Creating a task launches autonomous agents, so task launch, agent runs and model calls need a configured model and an authorized target, and they are outside this map. Notifications, chat bridges, the modern interface, password change, the Docker image and non-loopback deployments also require independent evidence.
+A passing journey proves only its mapped behavior. Creating a task launches autonomous agents, so task launch, agent runs and model calls need a configured model and an authorized target, and they are outside this map. Notifications, chat bridges, password change, the Docker image and non-loopback deployments also require independent evidence.
