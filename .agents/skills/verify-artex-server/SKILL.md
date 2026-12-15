@@ -1,6 +1,6 @@
 ---
 name: verify-artex-server
-description: ARTEXの実サーバー（Goバイナリ＋PostgreSQL＋埋め込みWeb UI）を使い捨てで起動し、初期設定・ログイン・記録プロキシなど認証やDB書き込みを伴う変更をChromiumで検証する。モックUIだけで足りる画面変更は verify-artex を使う。
+description: ARTEXの実サーバー（Goバイナリ＋PostgreSQL＋埋め込みWeb UI）を使い捨てで起動し、初期設定・ログイン・記録プロキシなど認証やDB書き込みを伴う変更をChromiumで検証する。
 ---
 
 # Verify ARTEX server
