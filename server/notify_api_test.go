@@ -1265,7 +1265,9 @@ func TestNotifyRenderFailureKeepsToken(t *testing.T) {
 	f.record(t, "render failure good", "high")
 	bad1 := f.record(t, "render failure bad 1", "high")
 	bad2 := f.record(t, "render failure bad 2", "high")
-	if _, err := f.pg.Exec(`UPDATE notification_events SET snapshot='"broken"'::jsonb WHERE finding_id = ANY($1) AND NOT fanned_out`,
+	// Break one field only: the fixture's channels filter by task, and fan-out
+	// skips an event whose snapshot has no task id for every filtered channel.
+	if _, err := f.pg.Exec(`UPDATE notification_events SET snapshot = snapshot || '{"asset_ids":"broken"}'::jsonb WHERE finding_id = ANY($1) AND NOT fanned_out`,
 		[]int64{bad1, bad2}); err != nil {
 		t.Fatal(err)
 	}
