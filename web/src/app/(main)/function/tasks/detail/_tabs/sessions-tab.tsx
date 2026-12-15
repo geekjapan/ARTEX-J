@@ -607,9 +607,6 @@ export function SessionsTab({
   const snapshotRef = React.useRef(0); // task-level snapshot cursor → SSE since=
   const esRef = React.useRef<ReturnType<typeof openSSE> | null>(null);
   const activeKeyRef = React.useRef(mainSessionKey(0)); // current session key (for SSE dispatch/unread)
-  // Highest seq the SSE-down fallback poll has merged, per session key; lets it
-  // skip setStore when a poll brings nothing new.
-  const fallbackMaxRef = React.useRef<Record<string, number>>({});
   const atBottomRef = React.useRef(true); // transcript pinned to bottom?
   const llmToastSeqRef = React.useRef<Set<number>>(new Set());
   const chatStatusRequestRef = React.useRef(0);
@@ -912,30 +909,6 @@ export function SessionsTab({
       esRef.current = null;
     };
   }, [taskId]);
-
-  // Fallback transcript poll, active ONLY while the SSE stream is down. SSE is the
-  // sole live source for the active session's transcript, so when a reverse proxy
-  // buffers text/event-stream or the link drops, new messages and replies would
-  // stay invisible until a manual refresh. Re-fetch the active session's latest
-  // page every 2s and merge it; inert whenever sseLive is true.
-  React.useEffect(() => {
-    if (sseLive || MOCK) return;
-    let alive = true;
-    const stopPolling = setVisibleInterval(async () => {
-      const key = activeKeyRef.current;
-      const r = await api.activityHistory(taskId, key, 0, PAGE);
-      if (!alive) return;
-      const maxSeq = r.items.reduce((m, a) => Math.max(m, a.seq), -1);
-      if (maxSeq > (fallbackMaxRef.current[key] ?? -1)) {
-        fallbackMaxRef.current[key] = maxSeq;
-        dispatch({ type: "fallbackPageMerged", key, items: r.items });
-      }
-    }, 2000);
-    return () => {
-      alive = false;
-      stopPolling();
-    };
-  }, [sseLive, taskId]);
 
   React.useEffect(() => {
     let active = true;

@@ -18,7 +18,6 @@ import {
 import { toast } from "sonner";
 
 import { DreamerSettings } from "@/components/dreamer-settings";
-import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { StatusBadge } from "@/components/status-badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -449,7 +448,6 @@ function TaskDetailInner() {
       >
         <div className="flex items-center gap-2">
           <SidebarTrigger className="-ml-1" />
-          <InterfaceModeToggle />
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href="/function/tasks">
               <ArrowLeftIcon />

@@ -169,7 +169,6 @@ export type SessionsTabAction =
   | { type: "sessionOlderLoaded"; key: string; items: Activity[]; hasMore: boolean }
   | { type: "sessionOlderLoadFailed"; key: string }
   | { type: "focusPageMerged"; key: string; items: Activity[]; hasMore: boolean }
-  | { type: "fallbackPageMerged"; key: string; items: Activity[] }
   | { type: "sessionRead"; key: string }
   | {
       type: "activityReceived";
@@ -417,9 +416,6 @@ export function sessionsTabReducer(state: SessionsTabState, action: SessionsTabA
         const items = mergeBySeq(action.items, s.items);
         return { ...s, items, hasMore: action.hasMore, earliestSeq: items[0]?.seq ?? s.earliestSeq };
       });
-    case "fallbackPageMerged":
-      // SSE-down fallback poll: merge the latest page, leave paging state alone.
-      return patchSession(state, action.key, (s) => ({ ...s, items: mergeBySeq(s.items, action.items) }));
     case "sessionRead":
       return patchSession(state, action.key, (s) => ({ ...s, unread: 0 }));
     case "activityReceived":

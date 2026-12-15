@@ -19,7 +19,6 @@ import {
 import { toast } from "sonner";
 
 import { AssetDslSearch } from "@/components/asset-dsl-search";
-import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { ScopeTextEditor } from "@/components/scope-text-editor";
 import {
   AlertDialog,
@@ -64,7 +63,6 @@ import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
-import { useModernInterface } from "@/lib/preferences/interface-mode";
 import { httpStatusTone } from "@/lib/status";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -982,7 +980,6 @@ function savedScopeText(company: Company): string {
 
 // Creating a company uses the same right-side drawer as tasks and LLM editing.
 function CompanyDialog({ onSaved }: { onSaved: () => void }) {
-  const modern = useModernInterface();
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [scopeText, setScopeText] = React.useState("");
@@ -1028,41 +1025,25 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
       </SheetTrigger>
       <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[520px]! sm:max-w-[520px]!">
         <SheetHeader className="border-b p-6">
-          <div className="flex flex-wrap items-center gap-3 pe-6">
-            <SheetTitle>{t("Add company")}</SheetTitle>
-            <InterfaceModeToggle />
-          </div>
+          <SheetTitle>{t("Add company")}</SheetTitle>
           <SheetDescription>
-            {modern
-              ? t("Enter a unique company name. You can add its asset scope later.")
-              : t(
-                  "Configure the company and its asset scope. Keywords only serve as agent hints and do not automatically assign assets.",
-                )}
+            {t(
+              "Configure the company and its asset scope. Keywords only serve as agent hints and do not automatically assign assets.",
+            )}
           </SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto p-6">
           <FieldGroup>
             <Field>
-              <FieldLabel htmlFor="cn-name">
-                {t("Company name")}
-                {modern && <Badge variant="outline">{t("Required")}</Badge>}
-              </FieldLabel>
+              <FieldLabel htmlFor="cn-name">{t("Company name")}</FieldLabel>
               <Input
                 id="cn-name"
-                aria-required={modern || undefined}
-                className={modern && !name.trim() ? "border-amber-600 dark:border-amber-400" : undefined}
                 placeholder={t("e.g. Acme Corp (name must be unique)")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <ScopeTextEditor
-              label={modern ? t("Asset scope (optional)") : undefined}
-              id="cn-scope"
-              value={scopeText}
-              onValueChange={setScopeText}
-              parsed={parsedScope}
-            />
+            <ScopeTextEditor id="cn-scope" value={scopeText} onValueChange={setScopeText} parsed={parsedScope} />
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">

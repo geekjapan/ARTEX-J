@@ -12,23 +12,10 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
-import { preferredLandingPage } from "@/lib/preferences/interface-mode";
 
 import { initialLoginPageState, loginPageReducer } from "./_state/login-page.reducer";
-
-// Only a 401 means a wrong password. A rate limit (429) gets its wait time, a
-// network failure or an unavailable backend (502-504) says so, and anything
-// else (e.g. 403: no password set yet) shows the server's own text.
-function loginErrorMessage(err: unknown): string {
-  if (!(err instanceof ApiError) || err.status >= 502) return t("Unable to connect to the backend service");
-  if (err.status === 401) return t("Incorrect username or password");
-  // The body reads "Too many login attempts, try again in N seconds".
-  const seconds = err.status === 429 ? err.message.match(/\d+/)?.[0] : undefined;
-  if (seconds) return t("Too many login attempts. Try again in {seconds} seconds", { seconds });
-  return err.message;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -61,7 +48,7 @@ export default function LoginPage() {
       // localStorage may still hold credentials while the cookie is gone. Sync first, then start a fresh request,
       // so a server-side guard or route cache cannot bounce the redirect back to the login page still in its checking state.
       auth.setToken(token);
-      window.location.replace(preferredLandingPage());
+      window.location.replace("/function/tasks");
       return;
     }
     api
@@ -83,9 +70,9 @@ export default function LoginPage() {
     try {
       const { token } = await api.login("ARTEX", password);
       auth.setToken(token);
-      window.location.replace(preferredLandingPage());
-    } catch (err) {
-      dispatch({ type: "submitFailed", error: loginErrorMessage(err) });
+      window.location.replace("/function/tasks");
+    } catch {
+      dispatch({ type: "submitFailed", error: t("Incorrect username or password") });
     } finally {
       dispatch({ type: "submitFinished" });
     }

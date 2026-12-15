@@ -1,10 +1,8 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { useEffect } from "react";
-
-import { preferredLandingPage } from "@/lib/preferences/interface-mode";
+import { t } from "@/i18n";
 
 export default function Home() {
-  useEffect(() => window.location.replace(preferredLandingPage()), []);
-  return null;
+  redirect("/function/tasks");
+  return <>{t("Coming Soon")}</>;
 }

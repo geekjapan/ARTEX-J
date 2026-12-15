@@ -359,16 +359,7 @@ export const api = {
   initPassword: (password: string, setupToken: string) =>
     post<{ token: string }>("/auth/init", { password, setup_token: setupToken }),
   changePassword: (oldPassword: string, newPassword: string) =>
-    // A server that invalidates earlier tokens on a password change returns a fresh one.
-    post<{ ok: boolean; token?: string }>("/auth/change-password", {
-      old_password: oldPassword,
-      new_password: newPassword,
-    }).catch(async (err) => {
-      // This 401 is a wrong current password or a dead session, and the status does not say which.
-      // An authenticated route does: http() signs out on its 401. Only that side effect matters here.
-      if (err instanceof ApiError && err.status === 401) await get("/intercept/pending").catch(() => undefined);
-      throw err;
-    }),
+    post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 
   // ---- tasks ----
   tasks: (companyId: number | null = null) =>
@@ -922,10 +913,10 @@ export const api = {
       total: r.total,
     })),
   tokenDaily: (days = 30) => get<DailyTokenBucket[]>(`/tokens/daily?days=${days}`).then(arr),
-  conversationTokens: ({ reportErrors = false } = {}) => {
-    const result = get<ConvTokenSummary[]>("/tokens/conversations").then(arr);
-    return reportErrors ? result : result.catch(() => [] as ConvTokenSummary[]);
-  },
+  conversationTokens: () =>
+    get<ConvTokenSummary[]>("/tokens/conversations")
+      .then(arr)
+      .catch(() => [] as ConvTokenSummary[]),
   explorationGraph: (task?: string) => get<{ nodes: TaskNode[]; edges: Edge[] }>(`/exploration/graph${tq(task)}`),
   // Broadcast board: exploration nodes paginated by creation order on the server (newest first by default).
   explorationNodes: (task: string, query: ExplorationNodeQuery = {}) => {

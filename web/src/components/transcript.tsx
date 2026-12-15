@@ -184,26 +184,23 @@ function toolInputText(tool: string, raw: string): string {
   return raw;
 }
 
-// InterceptCard renders an inline intercept_request approval card. The pending_id and
-// tool come from the structured detail JSON; the summary text (format: "tool X requests
-// approval (#N)") is only a fallback so buttons are available before the detail loads
-// and a localized summary cannot break the card.
+// InterceptCard renders an inline intercept_request approval card. The pending_id
+// is extracted from the summary (format: "tool X requests approval (#N)") so buttons are
+// available immediately without waiting for the detail load.
 function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: number) => Promise<string> }) {
-  const [detail, setDetail] = React.useState<{ pending_id?: number; tool?: string; input?: unknown } | null>(null);
-  const [detailError, setDetailError] = React.useState("");
-  const [detailRetry, setDetailRetry] = React.useState(0);
-
-  const summaryPendingId = React.useMemo(() => {
+  // extract pending_id from summary: "tool Bash requests approval (#42)"
+  const pendingId = React.useMemo(() => {
     const m = /\(#(\d+)\)/.exec(step.summary);
     return m ? parseInt(m[1], 10) : null;
   }, [step.summary]);
-  const summaryTool = React.useMemo(() => /tool\s+(\S+)\s+requests/.exec(step.summary)?.[1], [step.summary]);
-  const pendingId = detail?.pending_id ?? summaryPendingId;
-  const toolName = detail?.tool ?? summaryTool ?? step.tool ?? step.summary;
 
-  // The validated detail stays local; the reducer holds the approval state.
+  const toolName = React.useMemo(() => {
+    const m = /tool\s+(\S+)\s+requests/.exec(step.summary);
+    return m ? m[1] : step.summary;
+  }, [step.summary]);
+
   const [state, dispatch] = React.useReducer(interceptCardReducer, initialInterceptCardState);
-  const { expanded } = state;
+  const { detail, expanded } = state;
   const { pending, decided, statusError, retry } = state.approval;
   const deciding = state.requests.decide.pending;
   // Stable: ApprovalDetail reloads whenever onResolved changes.
@@ -211,32 +208,24 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
 
   // Load persisted detail JSON + check the real current status from the backend
   // so that a page refresh shows the already-decided state instead of re-offering buttons.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: detailRetry explicitly reloads the detail after a failure.
   React.useEffect(() => {
     let live = true;
-    setDetailError("");
     getDetail(step.seq)
       .then((raw) => {
         if (!live || !raw) return;
-        const parsed: unknown = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object") throw new Error(t("Failed to load approval details"));
-        const d = parsed as Record<string, unknown>;
-        const id = d.pending_id;
-        setDetail({
-          pending_id: typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined,
-          tool: typeof d.tool === "string" && d.tool ? d.tool : undefined,
-          input: d.input,
-        });
+        try {
+          dispatch({ type: "detailLoaded", detail: JSON.parse(raw) });
+        } catch {
+          /* ignore */
+        }
       })
-      .catch((error: unknown) => {
-        if (!live) return;
-        const message = error instanceof Error && !(error instanceof SyntaxError) ? error.message : "";
-        setDetailError(message || t("Failed to load approval details"));
+      .catch(() => {
+        /* ignore */
       });
     return () => {
       live = false;
     };
-  }, [step.seq, getDetail, detailRetry]);
+  }, [step.seq, getDetail]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Retry explicitly reloads the same approval after a failed request.
   React.useEffect(() => {
@@ -338,14 +327,6 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
           </div>
         )}
       </div>
-      {!pendingId && detailError ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
-          <span>{detailError}</span>
-          <Button variant="outline" size="sm" onClick={() => setDetailRetry((value) => value + 1)}>
-            {t("Retry details")}
-          </Button>
-        </div>
-      ) : null}
       {pendingId ? (
         <Collapsible
           open={expanded}
