@@ -1,4 +1,8 @@
 # Git runs hooks from the repository root; the commands below expect web/.
+# In a linked worktree Git exports GIT_DIR without a work tree, so after the cd it
+# would take web/ for the top and stage src/... at the repository root.
+GIT_WORK_TREE="$(git rev-parse --show-toplevel)" || exit 1
+export GIT_WORK_TREE
 cd web || exit 1
 npm run generate:presets
 git add src/lib/preferences/theme.ts
