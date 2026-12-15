@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"sync"
@@ -33,6 +32,27 @@ func create(d *db.DB) int64 {
 	return id
 }
 
+func decide(i *intercept.Interceptor, id int64, allowed bool) error {
+	return i.Decide(id, allowed, "probe", "127.0.0.1")
+}
+
+// turboTask creates a task with the given stored Turbo mode and returns a
+// context that carries its scope. The scope reports Turbo as on, so every
+// attempt reaches the store, which decides from the task row.
+func turboTask(d *db.DB, stored bool, parent context.Context) context.Context {
+	task, err := d.CreateTaskWithOptions("formal check", "formal check", db.TaskCreateOptions{Turbo: stored})
+	must(err)
+	taskID := fmt.Sprint(task.ID)
+	ctx := intercept.WithTaskContext(parent, taskID, "probe", func(db.Activity) {})
+	return intercept.WithTargetScope(ctx, intercept.TargetScope{TaskID: taskID, Turbo: func() bool { return true }})
+}
+
+func lastPending(d *db.DB) int64 {
+	var id int64
+	must(d.QueryRow(`SELECT max(id) FROM intercept_pending`).Scan(&id))
+	return id
+}
+
 func checkStored(d *db.DB, id int64, want decision) {
 	got, err := d.GetInterceptDetail(id)
 	must(err)
@@ -54,25 +74,17 @@ func permutations(prefix, rest []int, visit func([]int)) {
 }
 
 func main() {
-	s, err := sql.Open("pgx", os.Getenv("ARTEX_FORMAL_DSN"))
+	// db.Open applies the product schema and migrations, so the probes run the
+	// production SQL against the production tables.
+	d, err := db.Open(os.Getenv("ARTEX_FORMAL_DSN"))
 	must(err)
-	defer s.Close()
-	d := &db.DB{DB: s}
-
-	_, err = d.Exec(`CREATE TABLE conversations (id bigint PRIMARY KEY, title text, agent_key text);
-CREATE TABLE intercept_rules (id bigint PRIMARY KEY, name text);
-CREATE TABLE intercept_pending (
- id bigserial PRIMARY KEY, rule_id bigint, conversation_id bigint, task_id text,
- agent_name text, tool_name text, tool_input jsonb, reason text, decision_source text,
- audit jsonb, status text DEFAULT 'pending', decided_at timestamptz,
- created_at timestamptz DEFAULT now());`)
-	must(err)
+	defer d.Close()
 	count := 0
 	permutations(nil, []int{0, 1, 2, 3}, func(order []int) {
 		id := create(d)
 		for step, index := range order {
 			v := decisions[index]
-			won, err := d.ResolveIntercept(id, v.status, v.action, "probe")
+			won, err := d.ResolveIntercept(id, v.status, v.action, "probe", "system")
 			must(err)
 			if won != (step == 0) {
 				panic(fmt.Sprintf("FIRST_DECISION_CHANGED: order %v step %d won=%v", order, step, won))
@@ -94,7 +106,7 @@ CREATE TABLE intercept_pending (
 			go func() {
 				defer wg.Done()
 				<-start
-				won, err := d.ResolveIntercept(id, v.status, v.action, "concurrent probe")
+				won, err := d.ResolveIntercept(id, v.status, v.action, "concurrent probe", "system")
 				must(err)
 				if won {
 					wins.Add(1)
@@ -125,8 +137,8 @@ CREATE TABLE intercept_pending (
 		}
 		var id int64
 		must(d.QueryRow(`SELECT max(id) FROM intercept_pending`).Scan(&id))
-		must(i.Decide(id, allow))
-		if err := i.Decide(id, !allow); err != intercept.ErrAlreadyDecided {
+		must(decide(i, id, allow))
+		if err := decide(i, id, !allow); err != intercept.ErrAlreadyDecided {
 			panic(fmt.Sprintf("duplicate Decide accepted: %v", err))
 		}
 		select {
@@ -143,7 +155,7 @@ CREATE TABLE intercept_pending (
 
 	for _, allow := range []bool{false, true} {
 		i := intercept.New(d)
-		intercept.FormalBeforeRegister = func(id int64) { must(i.Decide(id, allow)) }
+		intercept.FormalBeforeRegister = func(id int64) { must(decide(i, id, allow)) }
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		got := i.HandleAsk(ctx, 0, intercept.Decision{}, "Bash", []byte(`{}`))
 		intercept.FormalBeforeRegister = nil
@@ -155,7 +167,7 @@ CREATE TABLE intercept_pending (
 	fmt.Println("PASS: early allow and deny before pending-channel registration")
 
 	i := intercept.New(d)
-	intercept.FormalBeforeTimeout = func(id int64) { must(i.Decide(id, false)) }
+	intercept.FormalBeforeTimeout = func(id int64) { must(decide(i, id, false)) }
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	got := i.HandleAsk(ctx, 0, intercept.Decision{
@@ -166,4 +178,59 @@ CREATE TABLE intercept_pending (
 		panic("NO_UNAPPROVED_RETURN: timeout-allow overrode a winning manual denial")
 	}
 	fmt.Println("PASS: timeout-allow respects a manual denial that wins immediately before its UPDATE")
+
+	// Turbo on: the ask is accepted with no operator, and a later click loses.
+	{
+		i := intercept.New(d)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if !i.HandleAsk(turboTask(d, true, ctx), 0, intercept.Decision{}, "Bash", []byte(`{}`)) || ctx.Err() != nil {
+			panic("Turbo did not accept the ask of a task in Turbo mode")
+		}
+		cancel()
+		id := lastPending(d)
+		checkStored(d, id, decision{"allowed", "allow"})
+		if err := decide(i, id, false); err != intercept.ErrAlreadyDecided {
+			panic(fmt.Sprintf("FIRST_DECISION_CHANGED: a click after the Turbo acceptance returned %v", err))
+		}
+		checkStored(d, id, decision{"allowed", "allow"})
+	}
+	// Turbo off in the task row: the store refuses, and the operator's denial decides.
+	{
+		i := intercept.New(d)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		seen := false
+		intercept.FormalBeforeTurbo = func(id int64) {
+			if !seen {
+				seen = true
+				go func() { time.Sleep(100 * time.Millisecond); must(decide(i, id, false)) }()
+			}
+		}
+		got := i.HandleAsk(turboTask(d, false, ctx), 0, intercept.Decision{}, "Bash", []byte(`{}`))
+		intercept.FormalBeforeTurbo = nil
+		if ctx.Err() != nil || got || !seen {
+			panic("NO_UNAPPROVED_RETURN: an ask of a task not in Turbo mode was accepted, or its denial was lost")
+		}
+		cancel()
+		checkStored(d, lastPending(d), decision{"denied", "deny"})
+	}
+	// Turbo on, but an operator denies immediately before the Turbo attempt.
+	{
+		i := intercept.New(d)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		seen := false
+		intercept.FormalBeforeTurbo = func(id int64) {
+			if !seen {
+				seen = true
+				must(decide(i, id, false))
+			}
+		}
+		got := i.HandleAsk(turboTask(d, true, ctx), 0, intercept.Decision{}, "Bash", []byte(`{}`))
+		intercept.FormalBeforeTurbo = nil
+		if ctx.Err() != nil || got || !seen {
+			panic("NO_UNAPPROVED_RETURN: Turbo overrode a manual denial that won before its attempt")
+		}
+		cancel()
+		checkStored(d, lastPending(d), decision{"denied", "deny"})
+	}
+	fmt.Println("PASS: Turbo accepts only by winning; a stored mode that is off and a prior denial are respected")
 }

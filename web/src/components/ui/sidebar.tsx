@@ -4,7 +4,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
-import { useIsMobile, useIsTablet } from "@/hooks/use-mobile"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { t } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -67,7 +67,6 @@ function SidebarProvider({
   onOpenChange?: (open: boolean) => void
 }) {
   const isMobile = useIsMobile()
-  const isTablet = useIsTablet()
   const [openMobile, setOpenMobile] = React.useState(false)
 
   // This is the internal state of the sidebar.
@@ -88,26 +87,6 @@ function SidebarProvider({
     },
     [setOpenProp, open]
   )
-
-  // At tablet widths (768-1279px) collapse the sidebar to icon mode to free up
-  // content width, and expand it again at desktop widths. Mobile (<768px) uses the
-  // offcanvas sheet and is excluded. On first load only collapse at tablet width;
-  // at desktop width keep the user's saved cookie state. Afterwards switch only
-  // when crossing the desktop/tablet boundary, so a manual toggle within the same
-  // range is never overridden.
-  const prevIsTablet = React.useRef<boolean | undefined>(undefined)
-  React.useEffect(() => {
-    if (isTablet === undefined || isMobile) {
-      prevIsTablet.current = isTablet
-      return
-    }
-    if (prevIsTablet.current === undefined) {
-      if (isTablet) setOpen(false)
-    } else if (prevIsTablet.current !== isTablet) {
-      setOpen(!isTablet)
-    }
-    prevIsTablet.current = isTablet
-  }, [isTablet, isMobile, setOpen])
 
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {

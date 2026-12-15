@@ -14,34 +14,28 @@ import { api } from "@/lib/api";
 import { copyText } from "@/lib/utils";
 
 export function ReportTab({ taskId }: { taskId: string }) {
-  // A different task must never render or copy the previous task's report.
-  return <TaskReport key={taskId} taskId={taskId} />;
-}
-
-type ReportState = { status: "loading" | "error" } | { status: "ready"; text: string };
-
-function TaskReport({ taskId }: { taskId: string }) {
-  const [state, setState] = React.useState<ReportState>({ status: "loading" });
-  const [attempt, setAttempt] = React.useState(0);
+  const [report, setReport] = React.useState<string>("");
+  const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
-  const report = state.status === "ready" ? state.text : "";
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt intentionally restarts the request after an explicit retry.
   React.useEffect(() => {
     let active = true;
-    setState({ status: "loading" });
+    setLoading(true);
     api
       .report(taskId)
       .then((text) => {
-        if (active) setState({ status: "ready", text });
+        if (active) setReport(text);
       })
       .catch(() => {
-        if (active) setState({ status: "error" });
+        if (active) setReport("");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [taskId, attempt]);
+  }, [taskId]);
 
   async function copy() {
     if (!report) return;
@@ -56,26 +50,11 @@ function TaskReport({ taskId }: { taskId: string }) {
   }
 
   let content: React.ReactNode;
-  if (state.status === "loading") {
+  if (loading) {
     content = (
-      <div
-        role="status"
-        className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm"
-      >
+      <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
         {t("Loading…")}
-      </div>
-    );
-  } else if (state.status === "error") {
-    content = (
-      <div
-        role="alert"
-        className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-sm"
-      >
-        <p>{t("Failed to load the report.")}</p>
-        <Button size="sm" variant="outline" onClick={() => setAttempt((current) => current + 1)}>
-          {t("Retry")}
-        </Button>
       </div>
     );
   } else if (report) {

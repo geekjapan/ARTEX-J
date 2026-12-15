@@ -116,9 +116,8 @@ export type WorkerControlState = {
 
 /** Polled/streamed task-wide status. */
 export type TaskStatusState = {
-  // SSE connection state — surfaced so a dropped realtime link is visible, never
-  // silently shown as "no messages".
-  sseLive: boolean;
+  // Pending until the first open or error event for this task.
+  sseLive: boolean | null;
   // Whole-task token total (all agents), polled from the backend aggregate.
   taskTokens: TokenTotal | null;
   sessionTokens: Record<string, SessionTokenUsage>;
@@ -170,7 +169,6 @@ export type SessionsTabAction =
   | { type: "sessionOlderLoaded"; key: string; items: Activity[]; hasMore: boolean }
   | { type: "sessionOlderLoadFailed"; key: string }
   | { type: "focusPageMerged"; key: string; items: Activity[]; hasMore: boolean }
-  | { type: "fallbackPageMerged"; key: string; items: Activity[] }
   | { type: "sessionRead"; key: string }
   | {
       type: "activityReceived";
@@ -227,7 +225,7 @@ export function initSessionsTabState(mainId: string): SessionsTabState {
     composer: { input: "", attachments: [] },
     workerChat: { message: "", requestId: "" },
     workerControl: { controllingIntent: null, cancelIntent: null, cancelReason: "", deleteMode: "soft" },
-    taskStatus: { sseLive: false, taskTokens: null, sessionTokens: {}, llmResolutions: null },
+    taskStatus: { sseLive: null, taskTokens: null, sessionTokens: {}, llmResolutions: null },
     requests: createRequests(["createMain", "upload", "send", "stop", "workerSend"]),
     tick: 0,
   };
@@ -316,7 +314,7 @@ export function sessionsTabReducer(state: SessionsTabState, action: SessionsTabA
           assets: [],
           dirs: [],
         },
-        taskStatus: { ...state.taskStatus, sseLive: false, taskTokens: null, sessionTokens: {}, llmResolutions: null },
+        taskStatus: { ...state.taskStatus, sseLive: null, taskTokens: null, sessionTokens: {}, llmResolutions: null },
       };
 
     case "mainSegmentsResolved": {
@@ -418,9 +416,6 @@ export function sessionsTabReducer(state: SessionsTabState, action: SessionsTabA
         const items = mergeBySeq(action.items, s.items);
         return { ...s, items, hasMore: action.hasMore, earliestSeq: items[0]?.seq ?? s.earliestSeq };
       });
-    case "fallbackPageMerged":
-      // SSE-down fallback poll: merge the latest page, leave paging state alone.
-      return patchSession(state, action.key, (s) => ({ ...s, items: mergeBySeq(s.items, action.items) }));
     case "sessionRead":
       return patchSession(state, action.key, (s) => ({ ...s, unread: 0 }));
     case "activityReceived":

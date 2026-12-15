@@ -16,6 +16,11 @@
 // implementation itself is not allowed.
 package notify
 
+import (
+	"fmt"
+	"strings"
+)
+
 // Channel kind identifiers. The values are also the valid set of
 // notification_channels.kind, whitelisted on the server side (same approach as
 // findings.status — no DB CHECK constraint, so adding channels later is easy).
@@ -27,6 +32,7 @@ const (
 	KindTelegram = "telegram" // Telegram Bot API
 	KindEmail    = "email"    // SMTP email
 	KindSlack    = "slack"    // Slack Incoming Webhook
+	KindTeams    = "teams"    // Microsoft Teams Workflows webhook
 )
 
 // Event kinds, corresponding to notification_events.kind.
@@ -66,8 +72,8 @@ func labelLang() string {
 }
 
 var severityLabels = map[string]map[string]string{
-	"en": {"critical": "🔴 Critical", "high": "🟠 High", "medium": "🟡 Medium", "low": "🔵 Low"},
-	"ja": {"critical": "🔴 重大", "high": "🟠 高", "medium": "🟡 中", "low": "🔵 低"},
+	"en": {"critical": "🔴 Critical", "high": "🟠 High", "medium": "🟡 Medium", "low": "🔵 Low", "info": "⚪ Info"},
+	"ja": {"critical": "🔴 重大", "high": "🟠 高", "medium": "🟡 中", "low": "🔵 低", "info": "⚪ 情報"},
 }
 
 var statusLabels = map[string]map[string]string{
@@ -76,12 +82,38 @@ var statusLabels = map[string]map[string]string{
 }
 
 // SeverityLabel returns the severity name with an emoji, used in message titles
-// and card coloring. Unknown severities are echoed as-is, never invented.
+// and card coloring. Unknown severities are echoed as-is, never invented; an
+// empty severity has no label at all (""), and callers drop the label and its
+// separator rather than render "[] name" — see withSeverity.
 func SeverityLabel(severity string) string {
+	severity = strings.TrimSpace(severity)
 	if v, ok := severityLabels[labelLang()][severity]; ok {
 		return v
 	}
 	return severity
+}
+
+// severityOrder is the order severity counts are listed in digest headers.
+var severityOrder = []string{"critical", "high", "medium", "low", "info"}
+
+// withSeverity puts the severity label in front of text using format, whose two
+// verbs are the label and the text (for example "[%s] %s" or "%s · %s"). With
+// no label (empty severity) it returns text alone, so a finding without a
+// severity reads "name", not "[] name" or " · name".
+func withSeverity(format, severity, text string) string {
+	return withSeverityEscaped(format, severity, text, func(s string) string { return s })
+}
+
+// withSeverityEscaped is withSeverity with the label passed through esc first.
+// The severity comes from the model as free text and an unknown one is echoed
+// as its label, so a channel that renders markup must escape the label like any
+// other finding text (Markdown channels pass markdownText).
+func withSeverityEscaped(format, severity, text string, esc func(string) string) string {
+	label := SeverityLabel(severity)
+	if label == "" {
+		return text
+	}
+	return fmt.Sprintf(format, esc(label), text)
 }
 
 // StatusLabel maps a handling status to a human-readable label, used in

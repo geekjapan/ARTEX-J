@@ -12,7 +12,7 @@ After setup, the administrator signs in with the password, having accepted the t
 
 ## How to get to it (user POV)
 
-Open the root URL without cookies on a server that already has a password. Sign out from the account button **A ARTEX** at the bottom of the sidebar, then **ログアウト**.
+Open the root URL without cookies on a server that already has a password. Sign out from the account button **ARTEX** at the bottom of the sidebar, then **ログアウト**.
 
 ## Driving it with Playwright
 
@@ -23,8 +23,8 @@ Run `scripts/verify login` from the skill directory. It performs the setup, rest
 - **After restart.** Open the root. Require `/login`, the heading **ログイン**, `initialized: true` and a disabled **ログイン** button.
 - **Terms.** Press **利用規約**. In the dialog require **すべての条項を読み、同意します** to be disabled, and still disabled after a 200-pixel scroll. Scroll the text to the end with the mouse wheel, then press it. Require the dialog to close and the checkbox to be checked.
 - **Wrong password.** Fill **パスワード** with a wrong value and press **ログイン**. Require `POST /api/auth/login` to answer 401, the text **ユーザー名またはパスワードが正しくありません** within five seconds, `/login`, no token and no cookie.
-- **Session.** Fill the right password and press **ログイン**. Require 200, the task list with the run's version, a bearer token in local storage and the marker cookie. Reload and require the same.
-- **Sign out.** Press **A ARTEX**, then **ログアウト**. Require `/login`, no token and no cookie. Open `/function/tasks/` and require `/login` again.
+- **Session.** Fill the right password and press **ログイン**. Require 200, the task list, the run's version in **環境設定**, a bearer token in local storage and the marker cookie. Reload and require the same.
+- **Sign out.** Press **ARTEX**, then **ログアウト**. Require `/login`, no token and no cookie. Open `/function/tasks/` and require `/login` again.
 
 ## Gotchas
 

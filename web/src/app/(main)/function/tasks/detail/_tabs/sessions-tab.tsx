@@ -607,9 +607,6 @@ export function SessionsTab({
   const snapshotRef = React.useRef(0); // task-level snapshot cursor → SSE since=
   const esRef = React.useRef<ReturnType<typeof openSSE> | null>(null);
   const activeKeyRef = React.useRef(mainSessionKey(0)); // current session key (for SSE dispatch/unread)
-  // Highest seq the SSE-down fallback poll has merged, per session key; lets it
-  // skip setStore when a poll brings nothing new.
-  const fallbackMaxRef = React.useRef<Record<string, number>>({});
   const atBottomRef = React.useRef(true); // transcript pinned to bottom?
   const llmToastSeqRef = React.useRef<Set<number>>(new Set());
   const chatStatusRequestRef = React.useRef(0);
@@ -912,30 +909,6 @@ export function SessionsTab({
       esRef.current = null;
     };
   }, [taskId]);
-
-  // Fallback transcript poll, active ONLY while the SSE stream is down. SSE is the
-  // sole live source for the active session's transcript, so when a reverse proxy
-  // buffers text/event-stream or the link drops, new messages and replies would
-  // stay invisible until a manual refresh. Re-fetch the active session's latest
-  // page every 2s and merge it; inert whenever sseLive is true.
-  React.useEffect(() => {
-    if (sseLive || MOCK) return;
-    let alive = true;
-    const stopPolling = setVisibleInterval(async () => {
-      const key = activeKeyRef.current;
-      const r = await api.activityHistory(taskId, key, 0, PAGE);
-      if (!alive) return;
-      const maxSeq = r.items.reduce((m, a) => Math.max(m, a.seq), -1);
-      if (maxSeq > (fallbackMaxRef.current[key] ?? -1)) {
-        fallbackMaxRef.current[key] = maxSeq;
-        dispatch({ type: "fallbackPageMerged", key, items: r.items });
-      }
-    }, 2000);
-    return () => {
-      alive = false;
-      stopPolling();
-    };
-  }, [sseLive, taskId]);
 
   React.useEffect(() => {
     let active = true;
@@ -1446,14 +1419,15 @@ export function SessionsTab({
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* Height reserve: page header (title row + goal + Tabs ≈ 7.5rem) + content padding. Mobile p-4,
-        desktop lg:p-6, and desktop also needs scroll headroom, so the two tiers reserve 10rem / 13rem respectively — mobile
-        reusing 13rem would waste 3rem of transcript height. */}
+      {/* Height reserve: the page header (--task-header-h, measured by the page; ≈ 7.5rem with
+        the title row + goal + Tabs, more while a banner shows) + content padding. Mobile p-4, desktop lg:p-6,
+        and desktop also needs scroll headroom, so the two tiers add 2.5rem / 5.5rem — mobile reusing 5.5rem
+        would waste 3rem of transcript height. The floor keeps the composer usable under a tall header. */}
       <div
         className={cn(
-          "grid h-[calc(100svh-10rem)] min-h-0 grid-cols-1 gap-4",
+          "grid h-[calc(100svh-var(--task-header-h,7.5rem)-2.5rem)] min-h-[20rem] grid-cols-1 gap-4",
           listOpen ? "grid-rows-[minmax(0,40svh)_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]",
-          "lg:h-[calc(100svh-13rem)] lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
+          "lg:h-[calc(100svh-var(--task-header-h,7.5rem)-5.5rem)] lg:grid-cols-[18rem_1fr] lg:grid-rows-[minmax(0,1fr)]",
         )}
       >
         {/* Left: session list */}
@@ -1484,7 +1458,7 @@ export function SessionsTab({
                   </>
                 )}
               </button>
-              {!MOCK && (
+              {!MOCK && sseLive !== null && (
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 text-[10px]",

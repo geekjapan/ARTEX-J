@@ -1,7 +1,5 @@
 "use client";
 
-import * as React from "react";
-
 import { PlusIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -36,51 +34,27 @@ export function AssetInterceptRulesEditor({
   value: AssetInterceptRuleInput[];
   onChange: (v: AssetInterceptRuleInput[]) => void;
 }) {
-  // Rows get stable keys so removing a preceding row keeps the surviving inputs (and
-  // their focus) attached to the right rule; a new value from the parent rekeys.
-  const [state, setState] = React.useState(() => ({
-    source: value,
-    rows: value.map((rule, key) => ({ key, rule })),
-    nextKey: value.length,
-  }));
-  if (state.source !== value) {
-    setState({
-      source: value,
-      rows: value.map((rule, index) => ({ key: state.nextKey + index, rule })),
-      nextKey: state.nextKey + value.length,
-    });
+  function update(i: number, patch: Partial<AssetInterceptRuleInput>) {
+    onChange(value.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
   }
-  function commit(rows: typeof state.rows, nextKey = state.nextKey) {
-    const source = rows.map(({ rule }) => rule);
-    setState({ source, rows, nextKey });
-    onChange(source);
-  }
-  function update(key: number, patch: Partial<AssetInterceptRuleInput>) {
-    commit(state.rows.map((row) => (row.key === key ? { ...row, rule: { ...row.rule, ...patch } } : row)));
-  }
-  function remove(key: number) {
-    commit(state.rows.filter((row) => row.key !== key));
+  function remove(i: number) {
+    onChange(value.filter((_, idx) => idx !== i));
   }
   function add() {
-    commit(
-      [
-        ...state.rows,
-        { key: state.nextKey, rule: { action: "block", kind: "fuzzy_domain", pattern: "", note: "", enabled: true } },
-      ],
-      state.nextKey + 1,
-    );
+    onChange([...value, { action: "block", kind: "fuzzy_domain", pattern: "", note: "", enabled: true }]);
   }
   return (
     <div className="grid gap-2">
-      {state.rows.map(({ rule: r, key }) => {
+      {value.map((r, i) => {
         const ph = ASSET_INTERCEPT_KIND_OPTIONS.find((o) => o.value === r.kind)?.placeholder ?? "";
         return (
-          <div key={key} className="flex items-center gap-2">
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no stable id, controlling by index is fine
+          <div key={i} className="flex items-center gap-2">
             <NativeSelect
               size="sm"
               className="w-[84px] shrink-0"
               value={r.action}
-              onChange={(e) => update(key, { action: e.target.value as "block" | "allow" })}
+              onChange={(e) => update(i, { action: e.target.value as "block" | "allow" })}
             >
               <NativeSelectOption value="block">{t("Block")}</NativeSelectOption>
               <NativeSelectOption value="allow">{t("Allow")}</NativeSelectOption>
@@ -89,7 +63,7 @@ export function AssetInterceptRulesEditor({
               size="sm"
               className="w-[120px] shrink-0"
               value={r.kind}
-              onChange={(e) => update(key, { kind: e.target.value as AssetInterceptKind })}
+              onChange={(e) => update(i, { kind: e.target.value as AssetInterceptKind })}
             >
               {ASSET_INTERCEPT_KIND_OPTIONS.map((o) => (
                 <NativeSelectOption key={o.value} value={o.value}>
@@ -101,20 +75,20 @@ export function AssetInterceptRulesEditor({
               className="flex-1"
               placeholder={ph}
               value={r.pattern}
-              onChange={(e) => update(key, { pattern: e.target.value })}
+              onChange={(e) => update(i, { pattern: e.target.value })}
             />
             <Input
               className="w-[120px] shrink-0"
               placeholder={t("Note (optional)")}
               value={r.note}
-              onChange={(e) => update(key, { note: e.target.value })}
+              onChange={(e) => update(i, { note: e.target.value })}
             />
             <Button
               type="button"
               size="icon"
               variant="ghost"
               className="text-destructive hover:text-destructive size-8 shrink-0"
-              onClick={() => remove(key)}
+              onClick={() => remove(i)}
             >
               <Trash2Icon className="size-4" />
             </Button>

@@ -46,11 +46,10 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
-import { InterfaceModeToggle } from "@/components/interface-mode-toggle";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
-import { TaskTemplateControls } from "@/components/task-template-controls";
+import { TaskTemplateControls, type TaskTemplateDrafts } from "@/components/task-template-controls";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -124,26 +123,27 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
+import { COVERAGE_PROFILES } from "@/lib/coverage-frontier";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { setVisibleInterval } from "@/lib/polling";
-import { isModernInterface, useModernInterface } from "@/lib/preferences/interface-mode";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
   Company,
+  CoverageProfile,
   DeleteTaskOptions,
   DeleteTaskResult,
   Task,
   TaskArchive,
   TaskArchiveState,
   TaskCategory,
+  TaskMode,
   TaskStatus,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
 import {
-  type CategoryManagementView,
   categoryManagementSheetReducer,
   initialCategoryManagementSheetState,
 } from "./_state/category-management-sheet.reducer";
@@ -292,12 +292,7 @@ function compareTasks(left: Task, right: Task, field: TaskSortField, direction: 
   return -compareTaskIDs(left.id, right.id);
 }
 
-const classicColumns = ["id", "name", "description", "goal", "status", "progress"] as const;
-const modernColumns = ["name", "status", "progress", "id", "description", "goal"] as const;
-
 export default function TasksPage() {
-  const modern = useModernInterface();
-  const columnOrder = modern ? modernColumns : classicColumns;
   // The sidebar's company switcher: the server returns only the tasks scoped to it.
   const companyId = useActiveCompanyID();
   const [activeTab, setActiveTab] = useQueryState("tab", "current", ["current", "archived"]);
@@ -319,11 +314,6 @@ export default function TasksPage() {
   const { field: sortField, direction: sortDirection } = sortPreference;
 
   React.useEffect(() => {
-    const urlStatus = new URLSearchParams(window.location.search).get("status");
-    if (isModernInterface() && (urlStatus === "running" || urlStatus === "done" || urlStatus === "all")) {
-      dispatch({ type: "filtersChanged", patch: { status: urlStatus } });
-      return;
-    }
     const raw = getLocalStorageValue(TASK_FILTER_PREFERENCE_KEY);
     let status: TaskStatus | "all" | undefined;
     let category: string | undefined;
@@ -794,42 +784,6 @@ export default function TasksPage() {
     [movingCategory, refreshCategoriesAndTasks, selectedIds],
   );
 
-  const headings = {
-    name: <TableHead key="name">{t("Name")}</TableHead>,
-    status: (
-      <SortableTaskHead
-        key="status"
-        field="status"
-        label={t("Status")}
-        activeField={sortField}
-        direction={sortDirection}
-        onSort={sortTasksBy}
-      />
-    ),
-    progress: (
-      <TableHead key="progress" className={modern ? "text-center" : "hidden text-center @3xl:table-cell"}>
-        {t("Goal progress")}
-      </TableHead>
-    ),
-    id: (
-      <SortableTaskHead
-        key="id"
-        field="id"
-        label="ID"
-        activeField={sortField}
-        direction={sortDirection}
-        className="font-mono"
-        onSort={sortTasksBy}
-      />
-    ),
-    description: (
-      <TableHead key="description" className="hidden @5xl:table-cell">
-        {t("Description")}
-      </TableHead>
-    ),
-    goal: <TableHead key="goal">{t("Goal")}</TableHead>,
-  };
-
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
       <TabsList className="mx-4 lg:mx-6">
@@ -980,67 +934,80 @@ export default function TasksPage() {
                 {t("No matching tasks.")}
               </div>
             ) : (
-              /* Respond to the table's own container width, not the viewport: with the sidebar
-                 expanded, the content area narrows at medium widths and columns overlap. Hide
-                 lower-priority columns first so the Actions column never overlaps others. */
-              <div className="@container">
-                <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
-                  <TableHeader className="[&_tr]:border-t">
-                    <TableRow>
-                      <TableHead className="w-10">
-                        <Checkbox
-                          checked={headerChecked}
-                          onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
-                          aria-label={t("Select all tasks on this page")}
-                        />
-                      </TableHead>
-                      {columnOrder.map((column) => headings[column])}
-                      <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
-                        {t("Findings")} <span className="text-muted-foreground font-normal">{t("C/H/M/L")}</span>
-                      </TableHead>
-                      <TableHead className="hidden text-center @4xl:table-cell">{t("Running workers")}</TableHead>
-                      <SortableTaskHead
-                        field="created"
-                        label={t("Created at")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        align="right"
-                        className="hidden @6xl:table-cell"
-                        onSort={sortTasksBy}
+              <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+                <TableHeader className="[&_tr]:border-t">
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <Checkbox
+                        checked={headerChecked}
+                        onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
+                        aria-label={t("Select all tasks on this page")}
                       />
-                      <SortableTaskHead
-                        field="duration"
-                        label={t("Duration")}
-                        activeField={sortField}
-                        direction={sortDirection}
-                        align="right"
-                        className="hidden @6xl:table-cell"
-                        onSort={sortTasksBy}
-                      />
-                      <TableHead className="hidden text-right @7xl:table-cell">{t("Token")}</TableHead>
-                      <TableHead className="text-right">{t("Actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {paginated.map((task) => (
-                      <TaskRow
-                        key={task.id}
-                        task={task}
-                        // only running tasks consume nowSec; other rows get 0 — with unchanged props, memo blocks the per-second tick's
-                        // whole-table re-render and only the running rows advance their duration.
-                        nowSec={task.status === "running" ? nowSec : 0}
-                        onDelete={deleteTask}
-                        onControl={controlTask}
-                        onRename={renameTask}
-                        onTogglePinned={toggleTaskPinned}
-                        onArchive={queueTaskArchive}
-                        selected={selectedIds.has(task.id)}
-                        onSelectedChange={toggleSelected}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableHead>
+                    <SortableTaskHead
+                      field="id"
+                      label="ID"
+                      activeField={sortField}
+                      direction={sortDirection}
+                      className="font-mono"
+                      onSort={sortTasksBy}
+                    />
+                    <TableHead>{t("Name")}</TableHead>
+                    <TableHead>{t("Description")}</TableHead>
+                    <TableHead>{t("Goal")}</TableHead>
+                    <SortableTaskHead
+                      field="status"
+                      label={t("Status")}
+                      activeField={sortField}
+                      direction={sortDirection}
+                      onSort={sortTasksBy}
+                    />
+                    <TableHead className="text-center">{t("Goal progress")}</TableHead>
+                    <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
+                      {t("Findings")} <span className="font-normal text-muted-foreground">{t("C/H/M/L")}</span>
+                    </TableHead>
+                    <TableHead className="text-center">{t("Running workers")}</TableHead>
+                    <SortableTaskHead
+                      field="created"
+                      label={t("Created at")}
+                      activeField={sortField}
+                      direction={sortDirection}
+                      align="right"
+                      onSort={sortTasksBy}
+                    />
+                    <SortableTaskHead
+                      field="duration"
+                      label={t("Duration")}
+                      activeField={sortField}
+                      direction={sortDirection}
+                      align="right"
+                      onSort={sortTasksBy}
+                    />
+                    <TableHead className="text-right">{t("Token")}</TableHead>
+                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
+                      {t("Actions")}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {paginated.map((task) => (
+                    <TaskRow
+                      key={task.id}
+                      task={task}
+                      // only running tasks consume nowSec; other rows get 0 — with unchanged props, memo blocks the per-second tick's
+                      // whole-table re-render and only the running rows advance their duration.
+                      nowSec={task.status === "running" ? nowSec : 0}
+                      onDelete={deleteTask}
+                      onControl={controlTask}
+                      onRename={renameTask}
+                      onTogglePinned={toggleTaskPinned}
+                      onArchive={queueTaskArchive}
+                      selected={selectedIds.has(task.id)}
+                      onSelectedChange={toggleSelected}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
             )}
             <TablePagination
               page={page}
@@ -1238,66 +1205,6 @@ const TaskRow = React.memo(function TaskRow({
   selected: boolean;
   onSelectedChange: (id: string, checked: boolean) => void;
 }) {
-  const modern = useModernInterface();
-  const columnOrder = modern ? modernColumns : classicColumns;
-  const cells = {
-    name: (
-      <TableCell key="name" className="font-medium">
-        <div className="flex max-w-xs items-center gap-2">
-          <TaskNameEditor task={task} onRename={onRename} />
-          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
-          {taskIsPinned(task) && <PinIcon className="text-primary size-4 shrink-0" aria-label={t("Pinned")} />}
-        </div>
-      </TableCell>
-    ),
-    status: (
-      <TableCell key="status">
-        <StatusBadge domain="task" value={task.status} dot />
-      </TableCell>
-    ),
-    progress: (
-      <TableCell
-        key="progress"
-        className={
-          modern
-            ? "text-muted-foreground text-center text-sm tabular-nums"
-            : "text-muted-foreground hidden text-center text-xs tabular-nums @3xl:table-cell"
-        }
-      >
-        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
-          modern ? (
-            t("{met}/{total} goals completed", { met: task.goals_met ?? 0, total: task.goals_total })
-          ) : (
-            `${task.goals_met}/${task.goals_total}`
-          )
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-    ),
-    id: (
-      <TableCell key="id">
-        <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
-      </TableCell>
-    ),
-    description: (
-      <TableCell key="description" className="text-muted-foreground hidden max-w-40 @5xl:table-cell">
-        <Link
-          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
-          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={task.description}
-        >
-          {task.description}
-        </Link>
-      </TableCell>
-    ),
-    goal: (
-      <TableCell key="goal" className="text-muted-foreground max-w-40 truncate" title={task.goal}>
-        {task.goal}
-      </TableCell>
-    ),
-  };
-
   return (
     <TableRow className="group border-border/60" data-state={selected ? "selected" : undefined}>
       <TableCell>
@@ -1307,7 +1214,38 @@ const TaskRow = React.memo(function TaskRow({
           aria-label={t("Select task {id}", { id: task.id })}
         />
       </TableCell>
-      {columnOrder.map((column) => cells[column])}
+      <TableCell>
+        <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{task.id}</code>
+      </TableCell>
+      <TableCell className="font-medium">
+        <div className="flex max-w-xs items-center gap-2">
+          <TaskNameEditor task={task} onRename={onRename} />
+          {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
+          {taskIsPinned(task) && <PinIcon className="size-4 shrink-0 text-primary" aria-label={t("Pinned")} />}
+        </div>
+      </TableCell>
+      <TableCell className="max-w-40 text-muted-foreground">
+        <Link
+          href={`/function/tasks/detail?id=${encodeURIComponent(task.id)}`}
+          className="block truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={task.description}
+        >
+          {task.description}
+        </Link>
+      </TableCell>
+      <TableCell className="max-w-40 truncate text-muted-foreground" title={task.goal}>
+        {task.goal}
+      </TableCell>
+      <TableCell>
+        <StatusBadge domain="task" value={task.status} dot />
+      </TableCell>
+      <TableCell className="text-center text-muted-foreground text-xs tabular-nums">
+        {typeof task.goals_total === "number" && task.goals_total > 0 ? (
+          `${task.goals_met}/${task.goals_total}`
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
       <TableCell className="text-center text-xs tabular-nums">
         {(() => {
           const f = task.findings;
@@ -1327,17 +1265,17 @@ const TaskRow = React.memo(function TaskRow({
           );
         })()}
       </TableCell>
-      <TableCell className="hidden text-center text-xs tabular-nums @4xl:table-cell">
+      <TableCell className="text-center text-xs tabular-nums">
         {task.in_flight && task.in_flight > 0 ? (
           <span className="font-medium text-foreground">{task.in_flight}</span>
         ) : (
           <span className="text-muted-foreground">0</span>
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
+      <TableCell className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
         {fmtDateTime(task.created_unix)}
       </TableCell>
-      <TableCell className="hidden text-right text-xs whitespace-nowrap tabular-nums @6xl:table-cell">
+      <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
         {(() => {
           const secs = taskDuration(task, nowSec);
           if (secs <= 0) return <span className="text-muted-foreground">—</span>;
@@ -1349,7 +1287,7 @@ const TaskRow = React.memo(function TaskRow({
         })()}
       </TableCell>
       <TableCell
-        className="hidden text-right text-xs whitespace-nowrap tabular-nums @7xl:table-cell"
+        className="whitespace-nowrap text-right text-xs tabular-nums"
         title={
           task.tokens
             ? t("Input {input} · Cache {cache} · Output {output}", {
@@ -1372,7 +1310,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"
@@ -2902,11 +2840,10 @@ function CategoryManagementSheet({
   const [state, dispatch] = React.useReducer(categoryManagementSheetReducer, initialCategoryManagementSheetState);
   const { open, deleteDialogOpen: deleteOpen } = state;
   const { view: selectedView, draftName } = state.editor;
+  const newCategoryDraft = React.useRef<string | null>(null);
   const { pending: saving } = state.requests.save;
   const { pending: deleting } = state.requests.delete;
   const { movingTaskID, activeTaskID } = state.drag;
-  const selectView = (view: CategoryManagementView, name: string) =>
-    dispatch({ type: "viewSelected", view, draftName: name });
   const wasOpen = React.useRef(false);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -2916,7 +2853,9 @@ function CategoryManagementSheet({
   React.useEffect(() => {
     if (open && !wasOpen.current) {
       const first = categories[0];
-      if (first) {
+      if (newCategoryDraft.current != null) {
+        dispatch({ type: "viewSelected", view: "new", draftName: newCategoryDraft.current });
+      } else if (first) {
         dispatch({ type: "viewSelected", view: first.id, draftName: first.name });
       } else if (tasks.some((task) => task.category_id == null)) {
         dispatch({ type: "viewSelected", view: "uncategorized", draftName: "" });
@@ -2943,18 +2882,6 @@ function CategoryManagementSheet({
 
   const activeTask = React.useMemo(() => tasks.find((task) => task.id === activeTaskID) ?? null, [activeTaskID, tasks]);
 
-  const selectCategory = (category: TaskCategory) => {
-    selectView(category.id, category.name);
-  };
-
-  const selectUncategorized = () => {
-    selectView("uncategorized", "");
-  };
-
-  const startNew = () => {
-    selectView("new", "");
-  };
-
   async function saveCategory() {
     const name = draftName.trim();
     if (!name || saving || selectedView === "uncategorized") return;
@@ -2962,7 +2889,8 @@ function CategoryManagementSheet({
     try {
       if (selectedView === "new") {
         const created = await api.createTaskCategory(name);
-        selectView(created.id, created.name);
+        newCategoryDraft.current = null;
+        dispatch({ type: "viewSelected", view: created.id, draftName: created.name });
         toast.success(t("Category created"));
       } else {
         const updated = await api.renameTaskCategory(selectedView, name);
@@ -2988,8 +2916,8 @@ function CategoryManagementSheet({
     try {
       await api.deleteTaskCategory(deletedID);
       const next = categories.find((category) => category.id !== deletedID);
-      if (next) selectCategory(next);
-      else selectUncategorized();
+      if (next) dispatch({ type: "viewSelected", view: next.id, draftName: next.name });
+      else dispatch({ type: "viewSelected", view: "uncategorized", draftName: "" });
       toast.success(t("Category deleted; its tasks moved to Uncategorized"));
       dispatch({ type: "deleteDialogOpenChanged", open: false });
       onChanged();
@@ -3070,7 +2998,14 @@ function CategoryManagementSheet({
           >
             <div className="grid min-h-0 overflow-y-auto lg:grid-cols-[15rem_minmax(0,1fr)] lg:overflow-hidden">
               <div className="flex min-h-0 flex-col border-b p-3 lg:border-r lg:border-b-0">
-                <Button type="button" variant="outline" className="w-full" onClick={startNew}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    dispatch({ type: "viewSelected", view: "new", draftName: newCategoryDraft.current ?? "" })
+                  }
+                >
                   <PlusIcon data-icon="inline-start" />
                   {t("New category")}
                 </Button>
@@ -3082,7 +3017,7 @@ function CategoryManagementSheet({
                       count={uncategorizedCount}
                       selected={selectedView === "uncategorized"}
                       disabled={movingTaskID != null}
-                      onSelect={selectUncategorized}
+                      onSelect={() => dispatch({ type: "viewSelected", view: "uncategorized", draftName: "" })}
                     />
                     {categories.map((category) => (
                       <CategoryDropTarget
@@ -3092,7 +3027,7 @@ function CategoryManagementSheet({
                         count={category.task_count}
                         selected={selectedView === category.id}
                         disabled={movingTaskID != null}
-                        onSelect={() => selectCategory(category)}
+                        onSelect={() => dispatch({ type: "viewSelected", view: category.id, draftName: category.name })}
                       />
                     ))}
                   </div>
@@ -3106,7 +3041,11 @@ function CategoryManagementSheet({
                       <Input
                         id="task-category-name"
                         value={draftName}
-                        onChange={(event) => dispatch({ type: "draftNameChanged", draftName: event.target.value })}
+                        onChange={(event) => {
+                          if (selectedView === "new")
+                            newCategoryDraft.current = event.target.value.trim() ? event.target.value : null;
+                          dispatch({ type: "draftNameChanged", draftName: event.target.value });
+                        }}
                         placeholder={t("e.g. External assessment")}
                         maxLength={80}
                         onKeyDown={(event) => {
@@ -3257,8 +3196,11 @@ function CreateTaskSheet({
     heartbeatMin,
     seedFirstIntent,
     coverageEnabled,
+    taskMode,
+    coverageProfile,
     interceptRules,
     targetGateMode,
+    turbo,
     credentials,
   } = form;
   const { profiles, companies } = state.options;
@@ -3266,10 +3208,11 @@ function CreateTaskSheet({
   // Method 1, file upload: files are staged under drafts/<draftId>/uploads/ before the task is created, and their absolute paths are appended to the description.
   const { pending: uploading } = state.requests.upload;
   const { count: uploadCount } = state.upload;
-  const setField = (patch: Partial<typeof form>) => dispatch({ type: "formFieldChanged", patch });
   const draftIdRef = React.useRef<string>("");
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const sheetContentRef = React.useRef<HTMLDivElement>(null);
+  // Template controls unmount with the sheet content; keep their drafts here.
+  const templateDrafts = React.useRef<TaskTemplateDrafts>({ newDraft: null, seedDraft: null });
 
   // load LLM profiles once for the create-task profile picker.
   React.useEffect(() => {
@@ -3333,7 +3276,10 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
+        taskMode: taskMode === "coverage" ? "coverage" : undefined,
+        coverageProfile: taskMode === "coverage" ? coverageProfile : undefined,
         targetGate: targetGateMode === "auto" ? undefined : targetGateMode === "on",
+        turbo, // always sent explicitly because the server defaults omitted turbo to true
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
@@ -3372,10 +3318,7 @@ function CreateTaskSheet({
         className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
       >
         <SheetHeader className="border-b p-6">
-          <div className="flex items-center gap-3">
-            <SheetTitle>{t("New task")}</SheetTitle>
-            <InterfaceModeToggle />
-          </div>
+          <SheetTitle>{t("New task")}</SheetTitle>
           <SheetDescription>
             {t("Fill in the test target and goal; advanced parameters can be expanded as needed.")}
           </SheetDescription>
@@ -3384,12 +3327,15 @@ function CreateTaskSheet({
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
             <TaskTemplateControls
+              drafts={templateDrafts}
               description={description}
               goal={goal}
               categoryID={categoryID}
               interceptRules={interceptRules}
               selectedTemplateID={selectedTemplateID}
-              onSelectedTemplateIDChange={(id) => setField({ selectedTemplateID: id })}
+              onSelectedTemplateIDChange={(id) =>
+                dispatch({ type: "formFieldChanged", patch: { selectedTemplateID: id } })
+              }
               onApply={(template) => {
                 dispatch({
                   type: "templateApplied",
@@ -3409,7 +3355,7 @@ function CreateTaskSheet({
                 id="name"
                 placeholder={t("A recognizable name for the task, e.g. Acme website penetration test")}
                 value={name}
-                onChange={(e) => setField({ name: e.target.value })}
+                onChange={(e) => dispatch({ type: "formFieldChanged", patch: { name: e.target.value } })}
               />
             </div>
             <Field>
@@ -3417,7 +3363,7 @@ function CreateTaskSheet({
               <CategoryPicker
                 categories={categories}
                 value={categoryID}
-                onValueChange={(id) => setField({ categoryID: id })}
+                onValueChange={(id) => dispatch({ type: "formFieldChanged", patch: { categoryID: id } })}
                 onCategoryCreated={onCategoriesChanged}
                 portalContainer={sheetContentRef}
               />
@@ -3432,9 +3378,9 @@ function CreateTaskSheet({
               <Textarea
                 id="description"
                 className="min-h-32"
-                placeholder={t("Test target and background, e.g. test the example.com site")}
+                placeholder={t("Background and engagement notes")}
                 value={description}
-                onChange={(e) => setField({ description: e.target.value })}
+                onChange={(e) => dispatch({ type: "formFieldChanged", patch: { description: e.target.value } })}
               />
               {/* Upload files (multi-select): staged under drafts/, with absolute paths appended to the description above so the worker can open them with Read/Bash. */}
               <div className="flex flex-wrap items-center gap-2">
@@ -3474,9 +3420,11 @@ function CreateTaskSheet({
               <Textarea
                 id="goal"
                 className="min-h-32"
-                placeholder={t("What to achieve, e.g. gain admin panel access or server privileges")}
+                placeholder={t(
+                  "Target and desired result, e.g. find and document unauthorized access to user records on app.example.com",
+                )}
                 value={goal}
-                onChange={(e) => setField({ goal: e.target.value })}
+                onChange={(e) => dispatch({ type: "formFieldChanged", patch: { goal: e.target.value } })}
               />
             </div>
             <Field>
@@ -3484,7 +3432,7 @@ function CreateTaskSheet({
               <SourceTaskPicker
                 tasks={tasks}
                 value={sourceTaskIDs}
-                onValueChange={(ids) => setField({ sourceTaskIDs: ids })}
+                onValueChange={(ids) => dispatch({ type: "formFieldChanged", patch: { sourceTaskIDs: ids } })}
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
@@ -3499,7 +3447,7 @@ function CreateTaskSheet({
               <CompanyPicker
                 companies={companies}
                 value={companyIDs}
-                onValueChange={(ids) => setField({ companyIDs: ids })}
+                onValueChange={(ids) => dispatch({ type: "formFieldChanged", patch: { companyIDs: ids } })}
                 portalContainer={sheetContentRef}
               />
               <FieldDescription>
@@ -3514,7 +3462,7 @@ function CreateTaskSheet({
               </FieldLabel>
               <AssetInterceptRulesEditor
                 value={interceptRules}
-                onChange={(rules) => setField({ interceptRules: rules })}
+                onChange={(rules) => dispatch({ type: "formFieldChanged", patch: { interceptRules: rules } })}
               />
               <FieldDescription>
                 {t(
@@ -3528,8 +3476,8 @@ function CreateTaskSheet({
                 profiles={profiles}
                 value={llmProfileIDs}
                 rotate={llmRotate}
-                onRotateChange={(rotate) => setField({ llmRotate: rotate })}
-                onValueChange={(ids) => setField({ llmProfileIDs: ids })}
+                onRotateChange={(rotate) => dispatch({ type: "formFieldChanged", patch: { llmRotate: rotate } })}
+                onValueChange={(ids) => dispatch({ type: "formFieldChanged", patch: { llmProfileIDs: ids } })}
                 inputId="llm-profiles"
                 portalContainer={sheetContentRef}
               />
@@ -3622,7 +3570,7 @@ function CreateTaskSheet({
                     className="w-40"
                     placeholder={t("Empty = no limit")}
                     value={timeoutMin}
-                    onChange={(e) => setField({ timeoutMin: e.target.value })}
+                    onChange={(e) => dispatch({ type: "formFieldChanged", patch: { timeoutMin: e.target.value } })}
                   />
                   <p className="text-muted-foreground text-xs">
                     {t(
@@ -3639,7 +3587,7 @@ function CreateTaskSheet({
                     className="w-40"
                     placeholder={t("Default 10")}
                     value={heartbeatMin}
-                    onChange={(e) => setField({ heartbeatMin: e.target.value })}
+                    onChange={(e) => dispatch({ type: "formFieldChanged", patch: { heartbeatMin: e.target.value } })}
                   />
                   <p className="text-muted-foreground text-xs">
                     {t(
@@ -3652,7 +3600,7 @@ function CreateTaskSheet({
                     <Checkbox
                       id="seed-first-intent"
                       checked={seedFirstIntent}
-                      onCheckedChange={(v) => setField({ seedFirstIntent: !!v })}
+                      onCheckedChange={(v) => dispatch({ type: "formFieldChanged", patch: { seedFirstIntent: !!v } })}
                     />
                     {t("Dispatch the first intent directly (description + goal)")}
                   </label>
@@ -3667,7 +3615,7 @@ function CreateTaskSheet({
                     <Checkbox
                       id="coverage-enabled"
                       checked={coverageEnabled}
-                      onCheckedChange={(v) => setField({ coverageEnabled: !!v })}
+                      onCheckedChange={(v) => dispatch({ type: "formFieldChanged", patch: { coverageEnabled: !!v } })}
                     />
                     {t("Asset coverage feature")}
                   </label>
@@ -3678,12 +3626,63 @@ function CreateTaskSheet({
                   </p>
                 </div>
                 <div className="grid gap-2">
+                  <Label htmlFor="task-mode">{t("Task mode")}</Label>
+                  <NativeSelect
+                    id="task-mode"
+                    className="w-80"
+                    value={taskMode}
+                    onChange={(e) =>
+                      dispatch({ type: "formFieldChanged", patch: { taskMode: e.target.value as TaskMode } })
+                    }
+                  >
+                    <NativeSelectOption value="goal">{t("Goal (stop once goals are proven)")}</NativeSelectOption>
+                    <NativeSelectOption value="coverage">
+                      {t("Coverage (exhaust surface x risk frontier)")}
+                    </NativeSelectOption>
+                  </NativeSelect>
+                  <p className="text-muted-foreground text-xs">
+                    {t(
+                      "Goal mode finishes as soon as all goals are proven. Coverage mode builds a surface x risk frontier and keeps planning until every cell is verified, vulnerable, out of scope, or waived.",
+                    )}
+                  </p>
+                </div>
+                {taskMode === "coverage" && (
+                  <div className="grid gap-2">
+                    <Label htmlFor="coverage-profile">{t("Coverage profile")}</Label>
+                    <NativeSelect
+                      id="coverage-profile"
+                      className="w-80"
+                      value={coverageProfile}
+                      onChange={(e) =>
+                        dispatch({
+                          type: "formFieldChanged",
+                          patch: { coverageProfile: e.target.value as CoverageProfile },
+                        })
+                      }
+                    >
+                      <NativeSelectOption value="web_api">{t("Web / API")}</NativeSelectOption>
+                      <NativeSelectOption value="auth_access">{t("Auth & Access")}</NativeSelectOption>
+                      <NativeSelectOption value="recon_surface">{t("Recon Surface")}</NativeSelectOption>
+                    </NativeSelect>
+                    <p className="text-muted-foreground text-xs">
+                      {t("Risk classes: {classes}", {
+                        classes: COVERAGE_PROFILES[coverageProfile].riskClasses.join(", "),
+                      })}
+                    </p>
+                  </div>
+                )}
+                <div className="grid gap-2">
                   <Label htmlFor="target-gate-mode">{t("Network target gate")}</Label>
                   <NativeSelect
                     id="target-gate-mode"
                     className="w-72"
                     value={targetGateMode}
-                    onChange={(e) => setField({ targetGateMode: e.target.value as "auto" | "on" | "off" })}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "formFieldChanged",
+                        patch: { targetGateMode: e.target.value as "auto" | "on" | "off" },
+                      })
+                    }
                   >
                     <NativeSelectOption value="auto">{t("Auto (on when the task is scoped)")}</NativeSelectOption>
                     <NativeSelectOption value="on">{t("On (approve every outbound target)")}</NativeSelectOption>
@@ -3702,6 +3701,22 @@ function CreateTaskSheet({
                         )}
                       </p>
                     )}
+                </div>
+                <div className="grid gap-2">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id="task-turbo"
+                      aria-describedby="task-turbo-note"
+                      checked={turbo}
+                      onCheckedChange={(checked) => dispatch({ type: "formFieldChanged", patch: { turbo: checked } })}
+                    />
+                    <Label htmlFor="task-turbo">{t("Turbo mode (accept approvals automatically)")}</Label>
+                  </div>
+                  <p id="task-turbo-note" className="text-muted-foreground text-xs">
+                    {t(
+                      "Off by default. While on, approval requests of this task are accepted automatically and recorded as Turbo decisions instead of waiting for an operator. Block rules, the target gate, sandbox egress and other network controls still apply. Approvals of persistent changes (custom tools, MCP servers, skills) and of commands a deny rule may match still wait for an operator. Editable mid-run from the task overview.",
+                    )}
+                  </p>
                 </div>
               </CollapsibleContent>
             </Collapsible>

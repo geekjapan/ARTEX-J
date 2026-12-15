@@ -22,7 +22,7 @@ Run `scripts/verify traffic` from the skill directory.
 - **Switch.** Open `/system/settings/`. Require the switch **オフ · 記録なし、プロキシ注入なし** and no `traffic_capture = true` row. Click it. Require `PUT /api/settings` to answer 200, the switch **オン · トラフィックを記録しプロキシを注入中** with `aria-checked=true`, the row to read `true`, and the same switch after a reload.
 - **Status.** Open `/function/traffic/`. Require **記録中** with the proxy address of this run, and no row for the marker URL.
 - **Record.** Run `curl -fsS --noproxy '' -x <proxy> <marker URL>`. Require the marker text as the body and a `GET /<marker>.txt HTTP/1.1" 200` line in `target-origin.log`.
-- **Detail.** Reload the Traffic page. Require a row whose URL cell is the marker URL with **GET** and **200**. Click the cell. In the dialog require `GET /<marker>.txt HTTP/1.1` under **リクエスト**, then the marker text under **レスポンス**.
+- **Detail.** Reload the Traffic page. Require a row whose URL cell is the marker URL with **GET** and **200**. Click the cell. In the side sheet (a dialog) require `GET /<marker>.txt HTTP/1.1` on the tab **リクエスト Request**, then the marker text on the tab **レスポンス Response**.
 
 ## Gotchas
 

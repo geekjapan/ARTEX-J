@@ -44,7 +44,8 @@ def model_check(work, jar, mutation=None):
     if mutation:
         marker = {"GuardPending": "Invariant FirstDecisionWins is violated",
                   "ReadAfterRegister": "Deadlock reached",
-                  "TimeoutReadsWinner": "Invariant NoUnapprovedReturn is violated"}[mutation]
+                  "TimeoutReadsWinner": "Invariant NoUnapprovedReturn is violated",
+                  "TurboRequiresWin": "Invariant NoUnapprovedReturn is violated"}[mutation]
         if result.returncode == 0 or marker not in result.stdout:
             raise RuntimeError(f"Mutation {mutation} did not fail as expected:\n{result.stdout}")
         print(f"PASS: TLC rejects {mutation}=FALSE ({marker})", flush=True)
@@ -62,14 +63,23 @@ def probe(work, port, mutation=None, label=None):
     source = original.read_text()
     source = replace_once(source, "ch := i.pending.add(pendingID)",
                           "if FormalBeforeRegister != nil { FormalBeforeRegister(pendingID) }\n\tch := i.pending.add(pendingID)")
-    source = replace_once(source, 'resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, reasonApprovalTimeout)',
-                          'if FormalBeforeTimeout != nil { FormalBeforeTimeout(pendingID) }\n\t\tresolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, reasonApprovalTimeout)')
-    source += "\nvar FormalBeforeRegister func(int64)\nvar FormalBeforeTimeout func(int64)\n"
+    timeout_update = ('resolved, err := i.db.ResolveIntercept(pendingID, "timeout", action, '
+                      '"approval timed out, applying timeout policy", "system")')
+    source = replace_once(source, timeout_update,
+                          "if FormalBeforeTimeout != nil { FormalBeforeTimeout(pendingID) }\n\t\t\t" + timeout_update)
+    turbo_accept = "func (i *Interceptor) turboAccept(pendingID int64) error {\n"
+    source = replace_once(source, turbo_accept,
+                          turbo_accept + "\tif FormalBeforeTurbo != nil { FormalBeforeTurbo(pendingID) }\n")
+    source += ("\nvar FormalBeforeRegister func(int64)\nvar FormalBeforeTimeout func(int64)\n"
+               "var FormalBeforeTurbo func(int64)\n")
     if mutation == "ReadAfterRegister":
         source = replace_once(source, 'saved.Status != "pending" {', 'false {')
     elif mutation == "TimeoutReadsWinner":
-        source = replace_once(source, "if !resolved {\n\t\t\tdetail, err := i.db.GetInterceptDetail(pendingID)",
-                              "if !resolved {\n\t\t\treturn allowed\n\t\t}\n\t\tif false {\n\t\t\tdetail, err := i.db.GetInterceptDetail(pendingID)")
+        source = replace_once(source, "if !resolved {\n\t\t\t\tdetail, err := i.db.GetInterceptDetail(pendingID)",
+                              "if !resolved {\n\t\t\t\treturn allowed\n\t\t\t}\n\t\t\tif false {\n\t\t\t\tdetail, err := i.db.GetInterceptDetail(pendingID)")
+    elif mutation == "TurboRequiresWin":
+        source = replace_once(source, "\tif !covers {\n\t\treturn db.ErrTurboNotApplied\n\t}\n\treturn i.decide(pendingID, true, true, \"\", \"\")",
+                              "\t_ = covers\n\t_ = i.decide(pendingID, true, true, \"\", \"\")\n\treturn nil")
     replacement = directory / "intercept.go"
     replacement.write_text(source)
     overlay = {str(original): str(replacement)}
@@ -91,7 +101,8 @@ def probe(work, port, mutation=None, label=None):
     if mutation:
         marker = {"GuardPending": "FIRST_DECISION_CHANGED:",
                   "ReadAfterRegister": "LOST_EARLY_DECISION:",
-                  "TimeoutReadsWinner": "NO_UNAPPROVED_RETURN:"}[mutation]
+                  "TimeoutReadsWinner": "NO_UNAPPROVED_RETURN:",
+                  "TurboRequiresWin": "NO_UNAPPROVED_RETURN:"}[mutation]
         if result.returncode == 0 or marker not in result.stdout:
             raise RuntimeError(f"Real-code mutation {mutation} did not fail as expected:\n{result.stdout}")
         print(f"PASS: actual Go mutation {mutation} rejected ({marker})", flush=True)
@@ -122,7 +133,7 @@ def main():
     if hashlib.sha256(jar.read_bytes()).hexdigest() != JAR_SHA:
         raise RuntimeError("TLC JAR checksum mismatch")
 
-    mutations = ("GuardPending", "ReadAfterRegister", "TimeoutReadsWinner")
+    mutations = ("GuardPending", "ReadAfterRegister", "TimeoutReadsWinner", "TurboRequiresWin")
 
     self_test = sys.argv[1:] == ["--self-test"]
     if sys.argv[1:] and not self_test:
