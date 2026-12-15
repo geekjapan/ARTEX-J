@@ -1,10 +1,12 @@
 {
-  "sync_commit": "91e65c25a694cce30d40b63ab52bd1e5634ec968",
+  "sync_commit": "7172ecab61ca272d7c67f2568554991076bc3b07",
   "basis": "Committed source at the recorded sync commit. Hashes match the sources exercised by the passing TLC and Go/PostgreSQL self-test.",
   "sha256": {
-    "intercept/intercept.go": "67d4c3a2f7192d9d49f217ad1089dde6d655154875b3f659c9eb6c051d1309f6",
-    "db/intercept_detail.go": "9c9b9ca6a4d5710a26177242cd5eba289b2d1ffbd74854cb21d8a7d421835655",
-    "db/intercept.go": "eb031f4e21cbf088288b09b0db39c29abb0a38bf04efef0882cc3914e6a32201",
-    "guard/guard.go": "e2f56a49b5f06b3ba77ba76c5ca9586a90844dc2351a7230c83c5e9ee12203b6"
+    "intercept/intercept.go": "92c667fd6691b4df272ab6167f6d475299456f8006a6194dc322154ae5815af9",
+    "db/intercept_detail.go": "5fb952cabf1287c1cbbc83c40b5465d5fd595706cacb4820df20fb666e7ccb9c",
+    "db/intercept.go": "e30627a4f4f41c137b2aceb240e2f72a6fc33197747cbe3d5a05a5158c11dad7",
+    "db/turbo.go": "96aac0b120d1e5a6ff5a1aeb7321684b51fad962fab54284265959758f62f455",
+    "guard/guard.go": "642e8ffc785566645823e719847848c5eb5c4ee6e08fa0d7ca5a6eead9e23a24",
+    "server/customtool.go": "3cb542de9984db80e4641bb1bba7173dcdf7ddb8225fbb8991e5b3d50af9c51d"
   }
 }
