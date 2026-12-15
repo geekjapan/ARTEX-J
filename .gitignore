@@ -96,3 +96,6 @@ agent/d2_models_live_test.go
 /.swc-cache/
 /artex.out.log
 /artex.err.log
+
+# graphify output (local code-analysis cache)
+/graphify-out/

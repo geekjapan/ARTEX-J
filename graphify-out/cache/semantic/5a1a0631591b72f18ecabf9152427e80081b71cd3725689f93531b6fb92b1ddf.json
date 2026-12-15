@@ -1,1 +1,0 @@
-{"nodes": [{"id": "scripts_check_external_links_py_script", "label": "External link checker", "file_type": "code", "source_file": "scripts/check-external-links.py", "source_location": "external-links.yml:34", "source_url": null, "author": null, "contributor": null, "captured_at": "2026-10-21"}], "edges": [], "hyperedges": []}

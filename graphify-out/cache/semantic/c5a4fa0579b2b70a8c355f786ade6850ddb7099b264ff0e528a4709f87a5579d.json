@@ -1,1 +1,0 @@
-{"nodes": [{"id": "detections_tests_check_defense_template_sh", "label": "Defense guide template consistency check", "file_type": "code", "source_file": "detections/tests/check-defense-template.sh", "source_location": "detections.yml:53", "source_url": null, "author": null, "contributor": null, "captured_at": "2026-10-21"}], "edges": [], "hyperedges": []}
