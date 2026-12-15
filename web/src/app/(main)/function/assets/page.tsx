@@ -172,18 +172,6 @@ export default function AssetsPage() {
     dispatch({ type: "refreshRequested" });
   }, [loadMeta]);
 
-  const toggleSelect = (id: number) => {
-    dispatch({ type: "selection/toggled", id });
-  };
-
-  const toggleSelectAll = (ids: number[]) => {
-    dispatch({ type: "pageRowsToggled", ids });
-  };
-
-  const openDelete = (ids: number[]) => {
-    dispatch({ type: "assetDeleteChanged", patch: { ids, open: true } });
-  };
-
   const confirmDelete = async () => {
     dispatch({ type: "assetDeleteStarted" });
     try {
@@ -292,16 +280,22 @@ export default function AssetsPage() {
 
   return (
     <div className="flex h-[calc(100vh-6rem)] min-h-0 flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t("Assets")}</h1>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground tabular-nums">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <span className="whitespace-nowrap text-sm text-muted-foreground tabular-nums">
             {t("{count} assets in total", { count: totalAssets })}
           </span>
           {selected.size > 0 && (
-            <Button variant="destructive" size="sm" onClick={() => openDelete(Array.from(selected) as number[])}>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() =>
+                dispatch({ type: "assetDeleteChanged", patch: { ids: Array.from(selected) as number[], open: true } })
+              }
+            >
               <Trash2Icon className="size-3.5" /> {t("Delete selected ({count})", { count: selected.size })}
             </Button>
           )}
@@ -415,12 +409,15 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("root_domain")).map((a) => (
               <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                 <TableCell className="w-8 pr-0">
-                  <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                  <Checkbox
+                    checked={selected.has(a.id)}
+                    onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                  />
                 </TableCell>
                 <TableCell className="font-mono text-xs font-medium">{a.domain}</TableCell>
                 <TableCell className="text-xs">{a.icp || "—"}</TableCell>
@@ -432,7 +429,7 @@ export default function AssetsPage() {
                     variant="ghost"
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
+                    onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                     aria-label={t("Delete asset {name}", { name: a.domain || a.id })}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -456,12 +453,15 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("ip")).map((a) => (
               <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                 <TableCell className="w-8 pr-0">
-                  <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                  <Checkbox
+                    checked={selected.has(a.id)}
+                    onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                  />
                 </TableCell>
                 <TableCell className="font-mono text-xs font-medium">{a.ip}</TableCell>
                 <TableCell className="font-mono text-xs">{a.c_segment || "—"}</TableCell>
@@ -479,7 +479,7 @@ export default function AssetsPage() {
                     variant="ghost"
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
+                    onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                     aria-label={t("Delete asset {name}", { name: a.ip || a.id })}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -503,12 +503,15 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("subdomain")).map((a) => (
               <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                 <TableCell className="w-8 pr-0">
-                  <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                  <Checkbox
+                    checked={selected.has(a.id)}
+                    onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                  />
                 </TableCell>
                 <TableCell className="font-mono text-xs font-medium">{a.domain}</TableCell>
                 <TableCell className="font-mono text-xs">{a.root_domain || "—"}</TableCell>
@@ -521,7 +524,7 @@ export default function AssetsPage() {
                     variant="ghost"
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
+                    onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                     aria-label={t("Delete asset {name}", { name: a.domain || a.id })}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -545,12 +548,15 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("app")).map((a) => (
               <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                 <TableCell className="w-8 pr-0">
-                  <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                  <Checkbox
+                    checked={selected.has(a.id)}
+                    onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                  />
                 </TableCell>
                 <TableCell className="text-xs font-medium">{a.app_name || "—"}</TableCell>
                 <TableCell className="font-mono text-xs">{a.bundle_id || "—"}</TableCell>
@@ -561,7 +567,7 @@ export default function AssetsPage() {
                     variant="ghost"
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
+                    onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                     aria-label={t("Delete asset {name}", { name: a.app_name || a.id })}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -585,7 +591,7 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("service")).map((a) => {
               const isHttp = a.service_type === "http";
@@ -609,7 +615,10 @@ export default function AssetsPage() {
               return (
                 <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                   <TableCell className="w-8 pr-0">
-                    <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                    <Checkbox
+                      checked={selected.has(a.id)}
+                      onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                    />
                   </TableCell>
                   <TableCell className="text-xs">
                     <Badge variant={isHttp ? "default" : "secondary"} className="font-mono text-[10px]">
@@ -659,7 +668,7 @@ export default function AssetsPage() {
                       variant="ghost"
                       size="icon"
                       className="size-7 text-muted-foreground hover:text-destructive"
-                      onClick={() => openDelete([a.id])}
+                      onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                       aria-label={t("Delete asset {name}", { name: a.url || a.id })}
                     >
                       <Trash2Icon className="size-3.5" />
@@ -684,12 +693,15 @@ export default function AssetsPage() {
             onPage={setPage}
             rows={currentRows}
             selected={selected}
-            onToggleAll={(ids) => toggleSelectAll(ids)}
+            onToggleAll={(ids) => dispatch({ type: "pageRowsToggled", ids })}
           >
             {slice(tabData("endpoint")).map((a) => (
               <TableRow key={a.id} className={selected.has(a.id) ? "bg-muted/40" : undefined}>
                 <TableCell className="w-8 pr-0">
-                  <Checkbox checked={selected.has(a.id)} onCheckedChange={() => toggleSelect(a.id)} />
+                  <Checkbox
+                    checked={selected.has(a.id)}
+                    onCheckedChange={() => dispatch({ type: "selection/toggled", id: a.id })}
+                  />
                 </TableCell>
                 <TableCell className="w-16">
                   <MethodBadge method={a.method || ""} />
@@ -711,7 +723,7 @@ export default function AssetsPage() {
                     variant="ghost"
                     size="icon"
                     className="size-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => openDelete([a.id])}
+                    onClick={() => dispatch({ type: "assetDeleteChanged", patch: { ids: [a.id], open: true } })}
                     aria-label={t("Delete asset {name}", { name: a.url || a.id })}
                   >
                     <Trash2Icon className="size-3.5" />
@@ -977,12 +989,6 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    setName("");
-    setScopeText("");
-  }, [open]);
-
   const submit = async () => {
     if (!name.trim()) {
       toast.error(t("Please enter a company name"));
@@ -1001,6 +1007,8 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
         toast.warning(t("Company created, {added} scopes added; {invalid} invalid lines", { added, invalid }));
       else toast.success(t("Company created, {added} scopes added", { added }));
       setOpen(false);
+      setName("");
+      setScopeText("");
       onSaved();
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
@@ -1058,7 +1066,15 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setName("");
+              setScopeText("");
+              setOpen(false);
+            }}
+            disabled={busy}
+          >
             {t("Cancel")}
           </Button>
           <Button onClick={submit} disabled={busy || !name.trim() || parsedScope.errors.length > 0}>

@@ -17,7 +17,7 @@ const (
 
 const (
 	errTaskMetaRequestTooLarge = "The request body is too large"
-	errTaskMetaNoFields        = "at least one of name, pinned, plan_quiet_mode or target_gate must be provided"
+	errTaskMetaNoFields        = "at least one of name, pinned, plan_quiet_mode, target_gate or turbo must be provided"
 	errTaskMetaNameEmpty       = "The task name cannot be empty"
 
 	errTaskMetaNameTooLongFmt = "A task name can be at most %d characters"
@@ -37,6 +37,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		Pinned        *bool   `json:"pinned"`
 		PlanQuietMode *bool   `json:"plan_quiet_mode"`
 		TargetGate    *bool   `json:"target_gate"`
+		Turbo         *bool   `json:"turbo"`
 	}
 	if err := decode(w, r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -47,7 +48,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil {
+	if request.Name == nil && request.Pinned == nil && request.PlanQuietMode == nil && request.TargetGate == nil && request.Turbo == nil {
 		writeErr(w, http.StatusBadRequest, errTaskMetaNoFields)
 		return
 	}
@@ -63,8 +64,8 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	patch := db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate}
-	if patch.TargetGate != nil {
+	patch := db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate, Turbo: request.Turbo}
+	if patch.TargetGate != nil || patch.Turbo != nil {
 		patch.ChangedBy = s.approver(r)
 		patch.ClientIP = clientIP(r, s.trustedProxies)
 	}
