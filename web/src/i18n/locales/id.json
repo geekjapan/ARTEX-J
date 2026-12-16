@@ -2991,5 +2991,11 @@
   "Output language": "Bahasa output",
   "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Bahasa untuk laporan, ringkasan, dan balasan chat yang dihasilkan agen, serta untuk pesan server dan label status. Pengaturan ini berlaku untuk seluruh server, lebih diutamakan daripada ARTEX_LANG dan file konfigurasi, dan mulai berlaku pada giliran agen berikutnya. Bahasa antarmuka adalah pilihan terpisah per browser di Preferensi.",
   "Output language set to {language}": "Bahasa output diatur ke {language}",
-  "Output language unavailable": "Bahasa output tidak tersedia"
+  "Output language unavailable": "Bahasa output tidak tersedia",
+  "Automated verification": "Verifikasi otomatis",
+  "Copy report": "Salin laporan",
+  "Table of contents": "Daftar isi",
+  "Back to top": "Kembali ke atas",
+  "Could not load the report.": "Laporan gagal dimuat.",
+  "Refresh failed. Showing the previous report.": "Gagal memuat ulang. Laporan sebelumnya tetap ditampilkan."
 }
