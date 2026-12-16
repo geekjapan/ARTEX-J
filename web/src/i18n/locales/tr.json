@@ -2991,5 +2991,11 @@
   "Output language": "Çıktı dili",
   "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Ajanların ürettiği raporların, özetlerin ve sohbet yanıtlarının, ayrıca sunucu mesajlarının ve durum etiketlerinin dili. Tüm sunucu için geçerlidir, ARTEX_LANG ve yapılandırma dosyasına göre önceliklidir ve bir sonraki ajan turundan itibaren uygulanır. Arayüz dili bundan ayrıdır ve Tercihler altında tarayıcı başına seçilir.",
   "Output language set to {language}": "Çıktı dili {language} olarak ayarlandı",
-  "Output language unavailable": "Çıktı dili alınamıyor"
+  "Output language unavailable": "Çıktı dili alınamıyor",
+  "Automated verification": "Otomatik doğrulama",
+  "Copy report": "Raporu kopyala",
+  "Table of contents": "İçindekiler",
+  "Back to top": "Başa dön",
+  "Could not load the report.": "Rapor yüklenemedi.",
+  "Refresh failed. Showing the previous report.": "Yenileme başarısız oldu. Önceki rapor gösteriliyor."
 }

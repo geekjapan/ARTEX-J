@@ -2991,5 +2991,11 @@
   "Output language": "輸出語言",
   "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Agent 產生的報告、摘要和聊天回覆，以及伺服器訊息和狀態標籤所使用的語言。對整個伺服器生效，優先於 ARTEX_LANG 和設定檔，並從下一個 Agent 回合開始生效。介面語言是另一項設定，在偏好設定中依瀏覽器選擇。",
   "Output language set to {language}": "輸出語言已設定為 {language}",
-  "Output language unavailable": "無法取得輸出語言"
+  "Output language unavailable": "無法取得輸出語言",
+  "Automated verification": "自動驗證",
+  "Copy report": "複製報告",
+  "Table of contents": "目錄",
+  "Back to top": "回到頂端",
+  "Could not load the report.": "無法載入報告。",
+  "Refresh failed. Showing the previous report.": "重新整理失敗。目前顯示的是先前載入的報告。"
 }

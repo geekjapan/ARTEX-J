@@ -2991,5 +2991,11 @@
   "Asset {id}": "資産 {id}",
   "Score {score}": "スコア {score}",
   "Hint written": "ヒント書き込み済み",
-  "In shadow mode nothing acts on these.": "シャドウモードでは、これらに基づく動作は行われません。"
+  "In shadow mode nothing acts on these.": "シャドウモードでは、これらに基づく動作は行われません。",
+  "Automated verification": "自動検証",
+  "Copy report": "レポートをコピー",
+  "Table of contents": "目次",
+  "Back to top": "先頭に戻る",
+  "Could not load the report.": "レポートを読み込めませんでした。",
+  "Refresh failed. Showing the previous report.": "更新に失敗しました。前回のレポートを表示しています。"
 }

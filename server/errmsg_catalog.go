@@ -54,7 +54,7 @@ var errCatalog = map[string]map[string]string{
 	"Failed to call list_projects_data: ":           {"en": "Failed to call list_projects_data: ", "ja": "list_projects_data の呼び出しに失敗しました: "},
 	"Failed to call list_tasks: ":                   {"en": "Failed to call list_tasks: ", "ja": "list_tasks の呼び出しに失敗しました: "},
 	"The llm_profile_id format is invalid":          {"en": "The llm_profile_id format is invalid", "ja": "llm_profile_id の形式が正しくありません"},
-	"Provide at least title, pinned or target_gate": {"en": "Provide at least title, pinned or target_gate", "ja": "title、pinned、target_gate のいずれかを指定してください"},
+	"Provide at least title, pinned, target_gate or turbo": {"en": "Provide at least title, pinned, target_gate or turbo", "ja": "title、pinned、target_gate、turbo のいずれかを指定してください"},
 	"You must provide at least one of name, description, goal, category_id, or intercept_rules":              {"en": "You must provide at least one of name, description, goal, category_id, or intercept_rules", "ja": "name、description、goal、category_id、intercept_rules のうち1つ以上を指定してください"},
 	"python not found (neither python3 nor python is on PATH)":                                               {"en": "python not found (neither python3 nor python is on PATH)", "ja": "python が見つかりません(python3・python のどちらも PATH にありません)"},
 	"request_id may contain only 1–128 characters: letters, digits, -, _, ., and :":                          {"en": "request_id may contain only 1–128 characters: letters, digits, -, _, ., and :", "ja": "request_id には1~128文字の英字、数字、-、_、.、: のみ使用できます"},

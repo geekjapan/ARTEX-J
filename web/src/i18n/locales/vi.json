@@ -2991,5 +2991,11 @@
   "Output language": "Ngôn ngữ đầu ra",
   "Language of agent-generated reports, summaries and chat replies, and of server messages and status labels. It applies to the whole server, takes precedence over ARTEX_LANG and the config file, and takes effect from the next agent turn. The interface language is a separate per-browser choice under Preferences.": "Ngôn ngữ của báo cáo, bản tóm tắt và câu trả lời trò chuyện do agent tạo ra, cũng như của thông báo và nhãn trạng thái từ máy chủ. Áp dụng cho toàn bộ máy chủ, được ưu tiên hơn ARTEX_LANG và tệp cấu hình, và có hiệu lực từ lượt agent tiếp theo. Ngôn ngữ giao diện là lựa chọn riêng theo từng trình duyệt trong mục Tùy chọn.",
   "Output language set to {language}": "Đã đặt ngôn ngữ đầu ra thành {language}",
-  "Output language unavailable": "Không lấy được ngôn ngữ đầu ra"
+  "Output language unavailable": "Không lấy được ngôn ngữ đầu ra",
+  "Automated verification": "Xác minh tự động",
+  "Copy report": "Sao chép báo cáo",
+  "Table of contents": "Mục lục",
+  "Back to top": "Về đầu trang",
+  "Could not load the report.": "Không thể tải báo cáo.",
+  "Refresh failed. Showing the previous report.": "Không thể làm mới. Báo cáo trước đó vẫn đang được hiển thị."
 }
