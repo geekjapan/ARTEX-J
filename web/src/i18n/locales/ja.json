@@ -2997,5 +2997,13 @@
   "Table of contents": "目次",
   "Back to top": "先頭に戻る",
   "Could not load the report.": "レポートを読み込めませんでした。",
-  "Refresh failed. Showing the previous report.": "更新に失敗しました。前回のレポートを表示しています。"
+  "Refresh failed. Showing the previous report.": "更新に失敗しました。前回のレポートを表示しています。",
+  "This shared browser is running headless. Interactive logins that need a real browser (MFA, SSO, WebAuthn, anti-automation checks) may fail. Start ARTEX with -shared-browser-headed (env ARTEX_BROWSER_HEADED=true) and a DISPLAY/X server to use headed mode.": "この共有ブラウザーはヘッドレスで動作しています。実ブラウザーが必要な対話型ログイン（MFA、SSO、WebAuthn、自動化対策のチェック）は失敗することがあります。ヘッド付きモードを使うには、DISPLAY/X サーバーを用意したうえで -shared-browser-headed（環境変数 ARTEX_BROWSER_HEADED=true）を付けて ARTEX を起動してください。",
+  "Formatted": "整形表示",
+  "Recorded by {name}": "記録者: {name}",
+  "Steps": "ステップ",
+  "Traffic IDs": "トラフィック ID",
+  "Fact IDs": "事実 ID",
+  "View the full value in Raw.": "値の全体は生データ表示で確認してください。",
+  "PoE L{level}": "PoE L{level}"
 }
