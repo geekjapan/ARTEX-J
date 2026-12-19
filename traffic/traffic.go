@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -55,7 +56,9 @@ CREATE TABLE IF NOT EXISTS exchanges (
   resp_len     INTEGER,
   path         TEXT,
   task_id      TEXT NOT NULL DEFAULT '',
-  duration_ms  INTEGER NOT NULL DEFAULT 0
+  duration_ms  INTEGER NOT NULL DEFAULT 0,
+  incomplete   INTEGER NOT NULL DEFAULT 0,
+  wire_error   TEXT NOT NULL DEFAULT ''
 );
 -- Replaces idx_ex_host(host): host lists skip the ts sort and Hosts() reads only the index.
 CREATE INDEX IF NOT EXISTS idx_ex_host_ts ON exchanges(host, ts);
@@ -295,10 +298,14 @@ type Traffic struct {
 	routes     sync.Map
 	pinned     sync.Map
 	pinTickets sync.Map
+	// verifyFingerprintTLS is nil in production, where x509.Certificate.Verify
+	// uses system roots. Tests may replace only the verifier, not route behavior.
+	verifyFingerprintTLS func(*x509.Certificate, x509.VerifyOptions) error
 	// flowTasks keeps the task id captured at request time, so a response
 	// recorded after the client connection closed still carries it.
-	flowTasks  sync.Map // flowKey -> string
-	flowStarts sync.Map // flowKey -> time.Time
+	flowTasks        sync.Map // flowKey -> string
+	flowStarts       sync.Map // flowKey -> time.Time
+	fingerprintFlows sync.Map // flowKey -> *upstreamRoute
 	// captureToken authenticates the capture marker of a sandbox egress
 	// proxy (CaptureToken).
 	captureToken string
@@ -320,6 +327,10 @@ type Traffic struct {
 	// observer receives each exchange recorded for a task (observer.go). Nil
 	// when nobody observes.
 	observer atomic.Pointer[func(Observed)]
+	// extraObservers are additional observers (e.g. the stagnation detector)
+	// called after observer. Protected by observerMu.
+	observerMu     sync.Mutex
+	extraObservers []func(Observed)
 	// snaps keeps the original of each request a rule rewrote until its
 	// exchange is recorded (rewrite_flow.go). Nil on the zero value.
 	snaps *snapTable
@@ -395,6 +406,10 @@ func Open(dir, addr string) (*Traffic, error) {
 		db.Close()
 		return nil, fmt.Errorf("load the MITM CA: %w", err)
 	}
+	// Cancellation during teardown is not a proxy failure; without this the
+	// library's error branch would print a goroutine stack per cancelled
+	// request to stderr / the host's docker logs (proxy_log_quiet.go).
+	installProxyLogFilter()
 	p, err := mproxy.NewProxy(&mproxy.Options{
 		Addr:        addr,
 		SslInsecure: true,
@@ -445,6 +460,12 @@ func Open(dir, addr string) (*Traffic, error) {
 	// can't intercept without breaking (see maybePassthrough). Those are tunneled
 	// transparently so the request still reaches the target instead of being killed.
 	p.SetShouldInterceptRule(func(req *http.Request) bool {
+		route, err := t.route(req)
+		if err != nil || route.verifyTargetTLS {
+			// Fingerprints must remain visible to the recorder. An undecided route
+			// also stays intercepted rather than falling into a raw TLS tunnel.
+			return true
+		}
 		return !t.tunneling(hostOnly(req.Host))
 	})
 	p.AddAddon(&sink{t: t})
@@ -509,6 +530,9 @@ func (t *Traffic) initIndex() error {
 		return err
 	}
 	if err := ensureExchangesDurationColumn(ctx, conn); err != nil {
+		return err
+	}
+	if err := ensureExchangesWireStateColumns(ctx, conn); err != nil {
 		return err
 	}
 	if err := ensureExchangeRewritesHookColumns(ctx, conn); err != nil {
@@ -652,6 +676,49 @@ func ensureExchangesDurationColumn(ctx context.Context, conn *sql.Conn) error {
 	return nil
 }
 
+// ensureExchangesWireStateColumns adds the incompleteness/error columns used
+// by raw wire exchanges to indexes created before them. Existing rows are
+// complete captures and keep the default 0/” values.
+func ensureExchangesWireStateColumns(ctx context.Context, conn *sql.Conn) error {
+	rows, err := conn.QueryContext(ctx, `PRAGMA table_info(exchanges)`)
+	if err != nil {
+		return err
+	}
+	hasIncomplete, hasError := false, false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt any
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		switch name {
+		case "incomplete":
+			hasIncomplete = true
+		case "wire_error":
+			hasError = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !hasIncomplete {
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE exchanges ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	if !hasError {
+		if _, err := conn.ExecContext(ctx, `ALTER TABLE exchanges ADD COLUMN wire_error TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // hostOnly strips an optional :port, so passthrough keys match whether the host
 // arrives as "example.com:443" (CONNECT) or "example.com" (request URL).
 func hostOnly(hostport string) string {
@@ -688,6 +755,23 @@ func (t *Traffic) SetUpstreamProxy(raw string) error {
 	return nil
 }
 
+// UsesUpstreamProxy reports whether the recorder's effective upstream is the
+// supplied setting. It compares normalized URLs without exposing credentials.
+func (t *Traffic) UsesUpstreamProxy(raw string) bool {
+	if t == nil {
+		return false
+	}
+	if strings.TrimSpace(raw) == "" {
+		return t.upstream.Load() == nil
+	}
+	want, err := ValidateProxyURL(raw)
+	if err != nil {
+		return false
+	}
+	got := t.upstream.Load()
+	return got != nil && got.String() == want.String()
+}
+
 // SetRewriteRules publishes a compiled snapshot of the rewrite rules. The swap
 // is atomic; nil clears the rules. A flow already rewritten keeps the snapshot
 // its request saw for its response as well.
@@ -716,6 +800,10 @@ func ValidateProxyURL(raw string) (*url.URL, error) {
 	}
 	if u.Host == "" {
 		return nil, errors.New("proxy address is missing a host")
+	}
+	if u.Port() == "" {
+		port := map[string]string{"http": "80", "https": "443", "socks5": "1080"}[u.Scheme]
+		u.Host = net.JoinHostPort(u.Hostname(), port)
 	}
 	return u, nil
 }
@@ -784,6 +872,75 @@ type sink struct {
 	paced   sync.Map // ClientConn.Id of a marked connection -> struct{}
 	streams sync.Map // *mproxy.Flow of a live WebSocket/SSE stream -> *streamState (stream.go)
 	bypass  sync.Map // flowKey of a replay flow bypassing rewrite rules -> struct{}
+}
+
+// reportFingerprintOriginFailure preserves a transport failure that
+// go-mitmproxy will turn into its own 502. The fingerprint caller can then
+// distinguish that synthetic response from a real 502 returned by the origin.
+// Client cancellation and deadline errors are not origin failures.
+func (t *Traffic) reportFingerprintOriginFailure(f *mproxy.Flow, err error) bool {
+	if t == nil || f == nil {
+		return false
+	}
+	v, ok := t.fingerprintFlows.Load(keyOf(f))
+	if !ok {
+		return false
+	}
+	route := v.(*upstreamRoute)
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && route.reportOriginFailure != nil {
+		route.reportOriginFailure(err)
+	}
+	return true
+}
+
+// TlsEstablishedServer authenticates the origin for fingerprint pins after
+// go-mitmproxy's route-specific upstream handshake and before it sends the HTTP
+// request. go-mitmproxy exposes SslInsecure only proxy-wide, so ordinary
+// recorder traffic keeps that setting while this one route verifies explicitly.
+func (s *sink) TlsEstablishedServer(c *mproxy.ConnContext) {
+	if s == nil || s.t == nil || c == nil || c.ClientConn == nil || c.ServerConn == nil {
+		return
+	}
+	v, ok := s.t.routes.Load(c.ClientConn.Id)
+	if !ok {
+		return
+	}
+	route := v.(*upstreamRoute)
+	if !route.verifyTargetTLS {
+		return
+	}
+	fail := func(err error) {
+		route.setTLSVerificationError(err)
+		if c.ServerConn.Conn != nil {
+			_ = c.ServerConn.Conn.Close()
+		}
+		if route.reportTLSFailure != nil {
+			route.reportTLSFailure(err)
+		}
+	}
+	state := c.ServerConn.TlsState()
+	if state == nil || len(state.PeerCertificates) == 0 {
+		fail(errors.New("target fingerprint: origin TLS peer sent no certificate"))
+		return
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range state.PeerCertificates[1:] {
+		intermediates.AddCert(cert)
+	}
+	opts := x509.VerifyOptions{
+		DNSName:       hostOnly(c.ServerConn.Address),
+		Intermediates: intermediates,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	var err error
+	if s.t.verifyFingerprintTLS != nil {
+		err = s.t.verifyFingerprintTLS(state.PeerCertificates[0], opts)
+	} else {
+		_, err = state.PeerCertificates[0].Verify(opts)
+	}
+	if err != nil {
+		fail(fmt.Errorf("target fingerprint: origin TLS verification failed: %w", err))
+	}
 }
 
 // maybePassthrough marks a host to be tunneled transparently on the next
@@ -1064,6 +1221,7 @@ type storedBody struct {
 	inline []byte
 	hash   string
 	index  string
+	err    error
 }
 
 // spill decides where one body lives. Small bodies stay inline. Large ones are
@@ -1131,18 +1289,19 @@ func (t *Traffic) spillAt(body []byte, contentType string, maxInline int) stored
 	blobDir := filepath.Join(t.dir, "_blobs", "sha256", h[:2])
 	if err := os.MkdirAll(blobDir, 0o700); err != nil {
 		slog.Error("[traffic] failed to create blob directory", "err", err)
-		return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
+		return storedBody{inline: clipBytes(body, blobPreview), index: indexText(), err: err}
 	}
 	if err := os.Chmod(blobDir, 0o700); err != nil {
 		slog.Error("[traffic] failed to restrict blob directory", "err", err)
 	}
 	blobPath := filepath.Join(blobDir, h+".bin")
-	if _, err := os.Stat(blobPath); os.IsNotExist(err) {
-		if err := os.WriteFile(blobPath, body, 0o600); err != nil {
+	if !blobMatches(blobPath, body) {
+		if err := writeBlobAtomic(blobDir, blobPath, h, body); err != nil {
 			slog.Error("[traffic] failed to write blob", "hash", h, "err", err)
-			return storedBody{inline: clipBytes(body, blobPreview), index: indexText()}
+			return storedBody{inline: clipBytes(body, blobPreview), index: indexText(), err: err}
 		}
-	} else if err := os.Chmod(blobPath, 0o600); err != nil {
+	}
+	if err := os.Chmod(blobPath, 0o600); err != nil {
 		slog.Error("[traffic] failed to restrict blob", "hash", h, "err", err)
 	}
 	sb := storedBody{hash: h, index: indexText()}
@@ -1152,6 +1311,35 @@ func (t *Traffic) spillAt(body []byte, contentType string, maxInline int) stored
 		sb.inline = []byte(binaryTag(contentType, body))
 	}
 	return sb
+}
+
+// blobMatches reports whether path is a regular file holding exactly body.
+// A truncated or stale file left by an interrupted write is not reusable.
+func blobMatches(path string, body []byte) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(body)) {
+		return false
+	}
+	buf := make([]byte, 64*1024)
+	for off := 0; off < len(body); {
+		n := len(buf)
+		if n > len(body)-off {
+			n = len(body) - off
+		}
+		if _, err := io.ReadFull(f, buf[:n]); err != nil {
+			return false
+		}
+		if !bytes.Equal(buf[:n], body[off:off+n]) {
+			return false
+		}
+		off += n
+	}
+	return true
 }
 
 // binaryTypes are content-type prefixes whose bodies are never worth indexing or
@@ -1820,7 +2008,9 @@ FROM exchange_bodies b JOIN exchanges e ON e.id=b.id WHERE b.id=?`, id).
 func assembleRaw(head string, body []byte, blob sql.NullString, total int) string {
 	var b strings.Builder
 	b.WriteString(head)
-	b.WriteByte('\n')
+	if !strings.HasSuffix(head, "\r\n\r\n") && !strings.HasSuffix(head, "\n\n") {
+		b.WriteByte('\n')
+	}
 	b.Write(body)
 	if blob.Valid && blob.String != "" {
 		fmt.Fprintf(&b, "\n…[truncated] @blob sha256:%s (len=%d)", blob.String, total)
@@ -3135,19 +3325,21 @@ var blobPointerRe = regexp.MustCompile(`\n…\[truncated\] @blob sha256:[0-9a-f]
 // the pointer is kept after the clipped preview instead of being cut off.
 func clipRaw(s string, max int) string {
 	loc := blobPointerRe.FindStringIndex(s)
-	if loc == nil || len(s) <= max {
+	if loc == nil {
 		return clip(s, max)
 	}
 	preview, ptr := s[:loc[0]], s[loc[0]:]
-	if len(preview) > max {
-		preview = preview[:max] + "\n... [preview truncated; read the full body with traffic_blob] ..."
+	preview = strings.ToValidUTF8(preview, "\uFFFD")
+	if len(preview) <= max {
+		return preview + ptr
 	}
-	return preview + ptr
+	return truncateUTF8([]byte(preview), max) + "\n... [preview truncated; read the full body with traffic_blob] ..." + ptr
 }
 
 func clip(s string, max int) string {
-	if len(s) <= max {
-		return s
+	display := strings.ToValidUTF8(s, "\uFFFD")
+	if len(display) <= max {
+		return display
 	}
-	return s[:max] + fmt.Sprintf("\n... [truncated, %d bytes total; full content in the traffic file tree] ...", len(s))
+	return truncateUTF8([]byte(display), max) + fmt.Sprintf("\n... [truncated, %d bytes total; full content in the traffic file tree] ...", len(s))
 }
