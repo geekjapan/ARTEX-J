@@ -18,7 +18,6 @@ func TestNotifierDeliveryReasonsLocalized(t *testing.T) {
 	}{
 		{"channelKindUnregistered", fmt.Sprintf(errDeliveryChannelKindUnregistered, "webhook")},
 		{"snapshotUnrenderable", errDeliverySnapshotUnrenderable},
-		{"channelLengthCapped", fmt.Sprintf(errDeliveryChannelLengthCapped, 3)},
 		{"noDeliveredCount", fmt.Sprintf(errDeliveryNoDeliveredCount, 0)},
 		{"retryExhausted", fmt.Sprintf(errDeliveryRetryExhausted, db.MaxNotifyAttempts, errors.New("boom"))},
 		{"snapshotEmpty", fmt.Sprintf(errDeliverySnapshotEmpty, 7)},

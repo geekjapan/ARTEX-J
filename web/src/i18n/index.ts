@@ -10,16 +10,6 @@
 //
 // To translate the UI into another language, add locales/<code>.json and register it below.
 
-import es from "./locales/es.json";
-import fr from "./locales/fr.json";
-import id from "./locales/id.json";
-import ja from "./locales/ja.json";
-import ptBR from "./locales/pt-BR.json";
-import tr from "./locales/tr.json";
-import vi from "./locales/vi.json";
-import zhCN from "./locales/zh-CN.json";
-import zhTW from "./locales/zh-TW.json";
-
 export type Locale = "tr" | "en" | "es" | "fr" | "id" | "ja" | "pt-BR" | "zh-CN" | "zh-TW" | "vi";
 
 // Used when nothing is saved and the browser language is not one of LOCALES,
@@ -41,17 +31,18 @@ export const LOCALES: { code: Locale; label: string }[] = [
 
 const STORAGE_KEY = "artex.locale";
 
-const DICTIONARIES: Record<Locale, Record<string, string>> = {
-  tr: tr as Record<string, string>,
-  en: {},
-  es: es as Record<string, string>,
-  fr: fr as Record<string, string>,
-  id: id as Record<string, string>,
-  ja: ja as Record<string, string>,
-  "pt-BR": ptBR as Record<string, string>,
-  "zh-CN": zhCN as Record<string, string>,
-  "zh-TW": zhTW as Record<string, string>,
-  vi: vi as Record<string, string>,
+type Dictionary = Record<string, string>;
+
+const DICTIONARIES: Record<Exclude<Locale, "en">, () => Promise<{ default: Dictionary }>> = {
+  tr: () => import("./locales/tr.json"),
+  es: () => import("./locales/es.json"),
+  fr: () => import("./locales/fr.json"),
+  id: () => import("./locales/id.json"),
+  ja: () => import("./locales/ja.json"),
+  "pt-BR": () => import("./locales/pt-BR.json"),
+  "zh-CN": () => import("./locales/zh-CN.json"),
+  "zh-TW": () => import("./locales/zh-TW.json"),
+  vi: () => import("./locales/vi.json"),
 };
 
 const INTL_LOCALES: Record<Locale, string> = {
@@ -95,12 +86,22 @@ function detectLocale(): Locale {
 
 export const locale: Locale = detectLocale();
 
-if (typeof document !== "undefined") document.documentElement.lang = locale;
-
 /** BCP 47 tag for Intl / toLocaleString calls, e.g. date.toLocaleString(intlLocale). */
 export const intlLocale = INTL_LOCALES[locale];
 
-const dict = DICTIONARIES[locale];
+async function loadDictionary(): Promise<Dictionary | null> {
+  if (locale === "en") return {};
+  try {
+    return (await DICTIONARIES[locale]()).default;
+  } catch {
+    return null;
+  }
+}
+
+const loaded = await loadDictionary();
+const dict = loaded ?? {};
+
+if (typeof document !== "undefined") document.documentElement.lang = loaded ? locale : "en";
 
 export type TVars = Record<string, string | number>;
 
