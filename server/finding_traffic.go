@@ -182,7 +182,7 @@ func (s *Server) bindFindingTraffic(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errFindingTrafficSelectRequired)
 		return
 	}
-	out, err := s.evidenceStore().Bind(r.Context(), id, body.Refs)
+	out, err := s.evidenceStore().BindAllowUnowned(r.Context(), id, body.Refs)
 	if err != nil {
 		evidenceError(w, err)
 		return

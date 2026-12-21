@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
@@ -81,12 +82,8 @@ export default function LoginPage() {
   if (checking) {
     return (
       // Prerendered in the build-time locale; the reader's locale may differ for this brief state.
-      <div
-        role="status"
-        className="flex min-h-dvh items-center justify-center text-muted-foreground"
-        suppressHydrationWarning
-      >
-        {t("Checking login state…")}
+      <div className="flex min-h-dvh items-center justify-center text-muted-foreground">
+        <Spinner className="size-5" aria-label={t("Checking login state…")} suppressHydrationWarning />
       </div>
     );
   }
@@ -338,7 +335,12 @@ export default function LoginPage() {
               {readToEnd ? t("You have read all the terms") : t("Scroll the terms to the bottom to confirm")}
             </p>
             <DialogClose asChild>
-              <Button type="button" disabled={!readToEnd} onClick={() => dispatch({ type: "termsAgreed" })}>
+              <Button
+                type="button"
+                className="h-auto min-h-8 whitespace-normal py-1"
+                disabled={!readToEnd}
+                onClick={() => dispatch({ type: "termsAgreed" })}
+              >
                 {t("I have read and agree to all the terms")}
               </Button>
             </DialogClose>
