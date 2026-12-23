@@ -742,14 +742,26 @@ func TestFindingFieldUpdatesMirrorNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Name and class have no single-field setter: they go through PatchFinding.
+	patch := func(set func(*FindingPatch, *string)) func(int64, string) (int64, error) {
+		return func(id int64, value string) (int64, error) {
+			var p FindingPatch
+			set(&p, &value)
+			_, found, _, err := d.PatchFinding(context.Background(), id, p)
+			if err != nil || !found {
+				return 0, err
+			}
+			return 1, nil
+		}
+	}
 	for _, tc := range []struct {
 		key   string
 		value string
 		set   func(int64, string) (int64, error)
 	}{
-		{"name", "O'Reilly", d.SetFindingName},
+		{"name", "O'Reilly", patch(func(p *FindingPatch, v *string) { p.Name = v })},
 		{"severity", "critical", d.SetFindingSeverity},
-		{"vulnclass", "XSS' <script>", d.SetFindingVulnClass},
+		{"vulnclass", "XSS' <script>", patch(func(p *FindingPatch, v *string) { p.VulnClass = v })},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			rows, err := tc.set(id, tc.value)
