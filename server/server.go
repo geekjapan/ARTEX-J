@@ -3517,7 +3517,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		}
 		// PostgreSQL text cannot hold a NUL byte.
 		if strings.ContainsRune(*f.val, 0) {
-			writeErr(w, 400, "bad "+f.key+": NUL byte not allowed")
+			writeErr(w, 400, fmt.Sprintf(trMsg("bad %s: NUL byte not allowed"), f.key))
 			return
 		}
 		*f.val = strings.TrimSpace(*f.val)
@@ -4965,7 +4965,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if *req.TriageProfileID > 0 {
 			if p, err := s.m.pg.ProfileByID(*req.TriageProfileID); err != nil || p == nil {
-				writeErr(w, 400, fmt.Sprintf("triage_profile_id %d does not match any LLM profile", *req.TriageProfileID))
+				writeErr(w, 400, fmt.Sprintf(trMsg("triage_profile_id %d does not match any LLM profile"), *req.TriageProfileID))
 				return
 			}
 		}
@@ -4979,7 +4979,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	req.WebSearchProxy, req.GlobalProxy = keepIfMasked(req.WebSearchProxy), keepIfMasked(req.GlobalProxy)
 	if req.TrafficRetentionDays != nil {
 		if *req.TrafficRetentionDays < 0 || *req.TrafficRetentionDays > maxTrafficRetentionDays {
-			writeErr(w, 400, fmt.Sprintf("traffic_retention_days must be between 0 and %d", maxTrafficRetentionDays))
+			writeErr(w, 400, fmt.Sprintf(trMsg("traffic_retention_days must be between 0 and %d"), maxTrafficRetentionDays))
 			return
 		}
 		if err := s.m.pg.SetSetting(settingTrafficRetentionDays, strconv.Itoa(*req.TrafficRetentionDays)); err != nil {
@@ -5832,7 +5832,7 @@ func (s *Server) extendTaskHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Seconds <= 0 || req.Seconds > maxExtendTaskSeconds {
-		writeErr(w, 400, fmt.Sprintf("seconds must be between 1 and %d", maxExtendTaskSeconds))
+		writeErr(w, 400, fmt.Sprintf(trMsg("seconds must be between 1 and %d"), maxExtendTaskSeconds))
 		return
 	}
 	if isTerminalStatus(s.resolvedTaskStatus(t)) {

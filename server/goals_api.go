@@ -180,7 +180,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if node.State != "open" {
-			writeErr(w, 409, fmt.Sprintf("only an open goal can be waived (goal is %q)", node.State))
+			writeErr(w, 409, fmt.Sprintf(trMsg("only an open goal can be waived (goal is %q)"), node.State))
 			return
 		}
 		// Notify with the text the store actually waived: a concurrent edit can
@@ -191,7 +191,7 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 			// A concurrent edit or settle can slip between the state check above and
 			// the atomic update. That is a conflict, not a server error.
 			if cur, gerr := t.Store.GetNode(gid); gerr == nil && cur != nil && cur.Kind == db.KindGoal && cur.State != "open" {
-				writeErr(w, 409, fmt.Sprintf("only an open goal can be waived (goal is %q)", cur.State))
+				writeErr(w, 409, fmt.Sprintf(trMsg("only an open goal can be waived (goal is %q)"), cur.State))
 				return
 			}
 			writeErr(w, 500, err.Error())
@@ -230,13 +230,13 @@ func (s *Server) editGoal(w http.ResponseWriter, r *http.Request) {
 	// payload, so editing it here would silently erase who settled it, when, and
 	// why. The store enforces the same guard for a request that races this check.
 	if node.State != "open" {
-		writeErr(w, 409, fmt.Sprintf("only an open goal can be edited (goal is %q); a settled goal keeps its sign-off", node.State))
+		writeErr(w, 409, fmt.Sprintf(trMsg("only an open goal can be edited (goal is %q); a settled goal keeps its sign-off"), node.State))
 		return
 	}
 	oldText := goalDTO(node).Text
 	if err := t.Store.UpdateGoalPayload(gid, text, strings.TrimSpace(body.VulnClass)); err != nil {
 		if cur, _ := t.Store.GetNode(gid); cur != nil && cur.Kind == db.KindGoal && cur.State != "open" {
-			writeErr(w, 409, fmt.Sprintf("only an open goal can be edited (goal is %q); a settled goal keeps its sign-off", cur.State))
+			writeErr(w, 409, fmt.Sprintf(trMsg("only an open goal can be edited (goal is %q); a settled goal keeps its sign-off"), cur.State))
 			return
 		}
 		writeErr(w, 500, err.Error())

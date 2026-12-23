@@ -204,7 +204,7 @@ func (s *Server) chunkUploadInit(w http.ResponseWriter, r *http.Request) {
 		chunkSize = defaultChunkSize
 	}
 	if chunkSize < 1 || chunkSize > maxChunkSize {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("chunkSize must be between 1 and %d bytes", maxChunkSize))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("chunkSize must be between 1 and %d bytes"), maxChunkSize))
 		return
 	}
 
@@ -213,7 +213,7 @@ func (s *Server) chunkUploadInit(w http.ResponseWriter, r *http.Request) {
 		totalChunks = int((req.TotalSize + chunkSize - 1) / chunkSize)
 	}
 	if totalChunks > maxChunkCount {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("chunk count %d exceeds maximum %d", totalChunks, maxChunkCount))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("chunk count %d exceeds maximum %d"), totalChunks, maxChunkCount))
 		return
 	}
 
@@ -479,7 +479,7 @@ func (s *Server) chunkUploadPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if written != expectedSize {
 		_ = root.Remove(tmpRel)
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("chunk size mismatch: got %d bytes, expected %d", written, expectedSize))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("chunk size mismatch: got %d bytes, expected %d"), written, expectedSize))
 		return
 	}
 
@@ -602,7 +602,7 @@ func (s *Server) chunkUploadComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(missing) > 0 {
 		sess.mu.Unlock()
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("missing %d chunk(s), first missing: %d", len(missing), missing[0]))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("missing %d chunk(s), first missing: %d"), len(missing), missing[0]))
 		return
 	}
 	sess.completing = true
@@ -665,14 +665,14 @@ func (s *Server) chunkUploadComplete(w http.ResponseWriter, r *http.Request) {
 
 	if totalWritten != sess.totalSize {
 		cleanupFailure()
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("assembled size %d does not match expected %d", totalWritten, sess.totalSize))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("assembled size %d does not match expected %d"), totalWritten, sess.totalSize))
 		return
 	}
 
 	actualSHA := hex.EncodeToString(h.Sum(nil))
 	if sess.expectedSHA256 != "" && actualSHA != sess.expectedSHA256 {
 		cleanupFailure()
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("checksum mismatch: got %s, want %s", actualSHA, sess.expectedSHA256))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg("checksum mismatch: got %s, want %s"), actualSHA, sess.expectedSHA256))
 		return
 	}
 

@@ -211,7 +211,7 @@ func (s *Server) notifyCreateChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Kind == nil || !notify.ValidKind(*req.Kind) {
-		writeErr(w, 400, fmt.Sprintf(notifyErrKindInvalidFmt, strings.Join(notify.Kinds(), " / ")))
+		writeErr(w, 400, fmt.Sprintf(trMsg(notifyErrKindInvalidFmt), strings.Join(notify.Kinds(), " / ")))
 		return
 	}
 	name := ""
@@ -281,7 +281,7 @@ func (s *Server) notifyUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	kind := current.Kind
 	if req.Kind != nil {
 		if !notify.ValidKind(*req.Kind) {
-			writeErr(w, 400, fmt.Sprintf(notifyErrKindInvalidFmt, strings.Join(notify.Kinds(), " / ")))
+			writeErr(w, 400, fmt.Sprintf(trMsg(notifyErrKindInvalidFmt), strings.Join(notify.Kinds(), " / ")))
 			return
 		}
 		kind = *req.Kind
@@ -409,7 +409,7 @@ func (s *Server) notifyTestChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	channel, ok := notify.Get(ch.Kind)
 	if !ok {
-		writeErr(w, 400, fmt.Sprintf(notifyErrKindUnregFmt, ch.Kind))
+		writeErr(w, 400, fmt.Sprintf(trMsg(notifyErrKindUnregFmt), ch.Kind))
 		return
 	}
 	var cfg map[string]any

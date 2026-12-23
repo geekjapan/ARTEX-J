@@ -120,7 +120,7 @@ func (s *Server) deepenFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "description is required")
 		return
 	case utf8.RuneCountInString(description) > maxFindingFollowUpRunes:
-		writeErr(w, 400, fmt.Sprintf("description must be at most %d characters", maxFindingFollowUpRunes))
+		writeErr(w, 400, fmt.Sprintf(trMsg("description must be at most %d characters"), maxFindingFollowUpRunes))
 		return
 	}
 

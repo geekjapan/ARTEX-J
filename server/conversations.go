@@ -122,7 +122,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if utf8.RuneCountInString(req.AgentKey) > maxConversationAgentKeyRunes {
-		writeErr(w, 400, fmt.Sprintf(convErrAgentKeyTooLong, maxConversationAgentKeyRunes))
+		writeErr(w, 400, fmt.Sprintf(trMsg(convErrAgentKeyTooLong), maxConversationAgentKeyRunes))
 		return
 	}
 	a, err := pg.GetAgentByKey(req.AgentKey)
@@ -145,7 +145,7 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		title = convDefaultTitle
 	}
 	if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-		writeErr(w, 400, fmt.Sprintf(convErrTitleTooLong, maxConversationTitleRunes))
+		writeErr(w, 400, fmt.Sprintf(trMsg(convErrTitleTooLong), maxConversationTitleRunes))
 		return
 	}
 	turbo := req.Turbo == nil || *req.Turbo
@@ -229,7 +229,7 @@ func (s *Server) pgRenameConversation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if utf8.RuneCountInString(title) > maxConversationTitleRunes {
-			writeErr(w, 400, fmt.Sprintf(convErrTitleTooLong, maxConversationTitleRunes))
+			writeErr(w, 400, fmt.Sprintf(trMsg(convErrTitleTooLong), maxConversationTitleRunes))
 			return
 		}
 		req.Title = &title
@@ -316,7 +316,7 @@ func (s *Server) pgDeleteConversationsBatch(w http.ResponseWriter, r *http.Reque
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 || len(ids) > maxConversationDeleteBatch {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf(convErrIDsCount, maxConversationDeleteBatch))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf(trMsg(convErrIDsCount), maxConversationDeleteBatch))
 		return
 	}
 	for _, id := range ids {

@@ -1,11 +1,51 @@
 package server
 
-import "github.com/Autumn-27/artex/config"
+import (
+	"sort"
+	"strings"
+	"sync"
 
+	"github.com/Autumn-27/artex/config"
+)
+
+// errCatalogPrefixes lists the catalog keys that end in ": " (a fixed lead-in
+// followed by a lower-layer detail), longest first.
+var errCatalogPrefixes = sync.OnceValue(func() []string {
+	var out []string
+	for k := range errCatalog {
+		if strings.HasSuffix(k, ": ") {
+			out = append(out, k)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
+})
+
+// trMsg translates a server message into the active language. A message that
+// is not in the catalog as a whole but starts with a catalog key ending in
+// ": " gets that lead-in translated and keeps its detail as is.
 func trMsg(message string) string {
+	lang := config.ActiveLanguage()
 	if m, ok := errCatalog[message]; ok {
-		if v, ok2 := m[config.ActiveLanguage()]; ok2 && v != "" {
+		if v := m[lang]; v != "" {
 			return v
+		}
+		return message
+	}
+	if lang == "" || lang == "en" {
+		return message
+	}
+	for _, p := range errCatalogPrefixes() {
+		if strings.HasPrefix(message, p) {
+			if v := errCatalog[p][lang]; v != "" {
+				return v + message[len(p):]
+			}
+			return message
 		}
 	}
 	return message
