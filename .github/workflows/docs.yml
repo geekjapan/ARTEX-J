@@ -17,7 +17,7 @@ jobs:
   links:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check supported languages
         run: python3 -I scripts/check-languages.py
       - name: Test documentation and HTML checks
