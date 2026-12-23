@@ -66,22 +66,8 @@ func (s *Server) addConstraint(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.engine.decInflight(t.ID)
 
-	var body struct {
-		Text string `json:"text"`
-		Kind string `json:"kind"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, 400, "invalid JSON")
-		return
-	}
-	text := strings.TrimSpace(body.Text)
-	if text == "" {
-		writeErr(w, 400, errConstraintTextEmpty)
-		return
-	}
-	kind := normalizeConstraintKind(body.Kind)
-	if kind == "" {
-		writeErr(w, 400, errConstraintKindInvalid)
+	kind, text, ok := decodeConstraintBody(w, r)
+	if !ok {
 		return
 	}
 	id, err := t.Store.AddConstraint(kind, text, "human")
@@ -110,22 +96,8 @@ func (s *Server) editConstraint(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad constraint id")
 		return
 	}
-	var body struct {
-		Text string `json:"text"`
-		Kind string `json:"kind"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, 400, "invalid JSON")
-		return
-	}
-	text := strings.TrimSpace(body.Text)
-	if text == "" {
-		writeErr(w, 400, errConstraintTextEmpty)
-		return
-	}
-	kind := normalizeConstraintKind(body.Kind)
-	if kind == "" {
-		writeErr(w, 400, errConstraintKindInvalid)
+	kind, text, ok := decodeConstraintBody(w, r)
+	if !ok {
 		return
 	}
 	if err := t.Store.UpdateConstraint(cid, kind, text); err != nil {
@@ -182,4 +154,26 @@ func constraintDTOs(in []db.Constraint) []ConstraintDTO {
 		})
 	}
 	return out
+}
+
+func decodeConstraintBody(w http.ResponseWriter, r *http.Request) (kind, text string, ok bool) {
+	var body struct {
+		Text string `json:"text"`
+		Kind string `json:"kind"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "invalid JSON")
+		return "", "", false
+	}
+	text = strings.TrimSpace(body.Text)
+	if text == "" {
+		writeErr(w, 400, errConstraintTextEmpty)
+		return "", "", false
+	}
+	kind = normalizeConstraintKind(body.Kind)
+	if kind == "" {
+		writeErr(w, 400, errConstraintKindInvalid)
+		return "", "", false
+	}
+	return kind, text, true
 }

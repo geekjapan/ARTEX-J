@@ -104,29 +104,28 @@ func (b *contextBuilder) summarize(ctx context.Context, prior, text string) (str
 		if b.calls >= 12 {
 			return "", errors.New("side question context preparation has reached this request's processing limit; narrow the question scope and retry")
 		}
-		prefix := "[Prior summary]\n" + prior + "\n[New material fragment]\n"
-		req := llm.CompletionRequest{
-			System: []string{summaryInstruction}, MaxTokens: 2048,
-			Messages: []llm.Message{llm.UserText(prefix)},
-		}
-		overhead := EstimateInputTokens(req)
+		overhead := EstimateInputTokens(llm.CompletionRequest{System: []string{summaryInstruction}, Messages: []llm.Message{llm.UserText("[Prior summary]\n" + prior + "\n[New material fragment]\n")}})
 		chunkBytes := min(32000, b.window-2048-overhead-512) * 3
 		if chunkBytes < 1024 {
 			return "", ErrContextBudget
 		}
 		n := min(len(text), chunkBytes)
+		var req llm.CompletionRequest
 		for {
 			for n < len(text) && !utf8.RuneStart(text[n]) {
 				n--
 			}
-			req.Messages[0] = llm.UserText(prefix + text[:n])
-			overflow := EstimateInputTokens(req) + req.MaxTokens + 512 - b.window
-			if overflow <= 0 {
+			req = llm.CompletionRequest{
+				System: []string{summaryInstruction}, MaxTokens: 2048,
+				Messages: []llm.Message{llm.UserText("[Prior summary]\n" + prior + "\n[New material fragment]\n" + text[:n])},
+			}
+			over := EstimateInputTokens(req) + req.MaxTokens + 512 - b.window
+			if over <= 0 {
 				break
 			}
-
-			n -= overflow * 3
-			if n < 1024 {
+			// The estimate rounds the overhead and the full request separately,
+			// so the chunk can be a few tokens too long: cut only those.
+			if n -= over * 3; n <= 0 {
 				return "", ErrContextBudget
 			}
 		}
