@@ -1804,7 +1804,7 @@ func (s *Server) fsUploadSkill(w http.ResponseWriter, r *http.Request) {
 		}
 		clean, msg := skillRelPath(rel)
 		if msg != "" {
-			writeErr(w, 400, errMgmtSkillZipBadPath+e.name+": "+msg)
+			writeErr(w, 400, trMsg(errMgmtSkillZipBadPath)+e.name+": "+msg)
 			return
 		}
 		if entries++; entries > maxSkillEntries {

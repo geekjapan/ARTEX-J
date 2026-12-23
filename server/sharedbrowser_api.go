@@ -109,7 +109,7 @@ func (s *Server) browserControl(w http.ResponseWriter, r *http.Request) {
 	case "goto", "back", "forward", "reload", "new_tab", "close_tab":
 		err = s.browser.Navigate(ctx, req.Action, req.Target)
 	default:
-		writeErr(w, 400, fmt.Sprintf("unknown action %q", req.Action))
+		writeErr(w, 400, fmt.Sprintf(trMsg("unknown action %q"), req.Action))
 		return
 	}
 	if err != nil {

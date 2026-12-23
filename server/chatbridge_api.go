@@ -71,7 +71,7 @@ func chatBridgeKind(w http.ResponseWriter, r *http.Request) (chatbridge.Transpor
 	kind := r.PathValue("kind")
 	tr, ok := chatbridge.Get(kind)
 	if !ok {
-		writeErr(w, 404, fmt.Sprintf("unknown chat bridge %q, available: %s", kind, strings.Join(chatbridge.Kinds(), ", ")))
+		writeErr(w, 404, fmt.Sprintf(trMsg("unknown chat bridge %q, available: %s"), kind, strings.Join(chatbridge.Kinds(), ", ")))
 		return nil, false
 	}
 	return tr, true

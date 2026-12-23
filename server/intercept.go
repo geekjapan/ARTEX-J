@@ -100,10 +100,10 @@ func (s *Server) judgeProvider(profileID int64) (llm.Provider, int64, error) {
 	s.provCacheMu.Unlock()
 	prov, cfg, ok := s.providerForProfile(profileID)
 	if !ok {
-		return nil, profileID, fmt.Errorf("judge model profile %d is unavailable", profileID)
+		return nil, profileID, fmt.Errorf(trMsg("judge model profile %d is unavailable"), profileID)
 	}
 	if cfg != fresh {
-		return nil, profileID, fmt.Errorf("judge model profile %d changed while preparing the review", profileID)
+		return nil, profileID, fmt.Errorf(trMsg("judge model profile %d changed while preparing the review"), profileID)
 	}
 	return prov, profileID, nil
 }
@@ -494,14 +494,14 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.IDs) == 0 || len(req.IDs) > maxBatchDecide {
-		writeErr(w, 400, fmt.Sprintf("ids must list between 1 and %d pending ids", maxBatchDecide))
+		writeErr(w, 400, fmt.Sprintf(trMsg("ids must list between 1 and %d pending ids"), maxBatchDecide))
 		return
 	}
 	seen := make(map[int64]bool, len(req.IDs))
 	ids := make([]int64, 0, len(req.IDs))
 	for _, id := range req.IDs {
 		if id <= 0 {
-			writeErr(w, 400, fmt.Sprintf("bad pending id %d", id))
+			writeErr(w, 400, fmt.Sprintf(trMsg("bad pending id %d"), id))
 			return
 		}
 		if !seen[id] {

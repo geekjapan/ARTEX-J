@@ -1158,7 +1158,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if wait := s.passwordChangeWait(r); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeErr(w, 429, fmt.Sprintf("Too many password change attempts, try again in %d seconds", secs))
+		writeErr(w, 429, fmt.Sprintf(trMsg("Too many password change attempts, try again in %d seconds"), secs))
 		return
 	}
 	var req struct {
@@ -1293,7 +1293,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if wait := s.loginLimit.allow(ip); wait > 0 {
 		secs := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeErr(w, 429, fmt.Sprintf("Too many login attempts, try again in %d seconds", secs))
+		writeErr(w, 429, fmt.Sprintf(trMsg("Too many login attempts, try again in %d seconds"), secs))
 		return
 	}
 	var req struct {
