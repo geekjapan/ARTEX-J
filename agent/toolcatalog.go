@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 
@@ -188,6 +189,9 @@ func DecorateTool(t actool.CoreTool, desc string, schema map[string]any) actool.
 		desc = traceStepLimit.Replace(desc)
 		schema = repairWorkerTraceSchema(schema)
 	}
+	if t.Name() == "report_planning_wait" && desc == legacyReportPlanningWaitDescription {
+		desc = t.Description()
+	}
 	return &overriddenTool{CoreTool: t, desc: desc, schema: schema}
 }
 
@@ -364,8 +368,10 @@ func addToolAliases(tools []actool.CoreTool, deferred []string) ([]actool.CoreTo
 	for _, n := range deferred {
 		taken[n] = true
 	}
-	out := tools
-	extra := deferred
+	// Clipped: an append must not write into the caller's arrays. deferred can
+	// be the augment hook's own slice.
+	out := slices.Clip(tools)
+	extra := slices.Clip(deferred)
 	for _, t := range tools {
 		for _, alias := range toolAliasNames(t.Name()) {
 			if taken[alias] {

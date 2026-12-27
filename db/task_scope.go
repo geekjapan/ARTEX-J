@@ -35,6 +35,9 @@ type TaskScope struct {
 	Reason             string `json:"reason,omitempty"`
 	Expanded           bool   `json:"expanded,omitempty"`
 	ApprovedByOperator bool   `json:"approved_by_operator"`
+	// ApprovedRequest is set by AddOperatorScope when the written row equals or
+	// covers a row an agent requested that was still waiting for the operator.
+	ApprovedRequest bool `json:"-"`
 }
 
 // stripHostPort drops a trailing :port from a host:port / ip:port / [ipv6]:port
@@ -420,6 +423,20 @@ func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source 
 		return ts, fmt.Errorf("unsupported kind: %s (company/root_domain/subdomain/exact_host/ip/cidr/icp/keyword/app)", kind)
 	}
 	operatorApproved := approvedByOperator
+	if operatorApproved {
+		// Read before the write: afterwards the request row is approved too.
+		rows, err := s.ListTaskScope(taskID)
+		if err != nil {
+			return ts, err
+		}
+		for _, r := range rows {
+			if r.Source == "agent" && !r.ApprovedByOperator &&
+				(scopeRowCovers(ts, r) || (r.Kind == ts.Kind && r.Domain != "" && r.Domain == ts.Domain)) {
+				ts.ApprovedRequest = true
+				break
+			}
+		}
+	}
 	turboPromoted := false
 	promote := false
 	if !approvedByOperator && allowTurbo {
@@ -598,6 +615,18 @@ func scopeRowCovers(existing, cand TaskScope) bool {
 		if existing.Kind == "subdomain" {
 			return cand.Domain == existing.Domain
 		}
+	case "exact_host":
+		eDom := strings.TrimRight(strings.ToLower(strings.TrimSpace(existing.Domain)), ".")
+		cDom := strings.TrimRight(strings.ToLower(strings.TrimSpace(cand.Domain)), ".")
+		if eDom == "" || cDom == "" {
+			return false
+		}
+		if existing.Kind == "root_domain" {
+			return cDom == eDom || strings.HasSuffix(cDom, "."+eDom)
+		}
+		if existing.Kind == "subdomain" || existing.Kind == "exact_host" {
+			return cDom == eDom
+		}
 	case "ip", "cidr":
 		if existing.Net == "" || cand.Net == "" {
 			return false
@@ -744,6 +773,9 @@ const declaredScopeFilter = `(ts.source <> 'auto' OR EXISTS (
     WHERE d.task_id = ts.task_id AND d.source <> 'auto' AND (
          (d.kind IN ('root_domain','subdomain') AND ts.domain IS NOT NULL
           AND (ts.domain = d.domain OR right(ts.domain, length(d.domain)+1) = '.' || d.domain))
+      OR (d.kind = 'exact_host' AND ts.kind = 'exact_host'
+          AND rtrim(lower(btrim(ts.domain)), '.') <> ''
+          AND rtrim(lower(btrim(ts.domain)), '.') = rtrim(lower(btrim(d.domain)), '.'))
       OR (d.kind IN ('ip','cidr') AND ts.net IS NOT NULL AND ts.net <<= d.net)
     )
   ))`
@@ -769,20 +801,33 @@ scope_matches AS (
   UNION
   SELECT a.id, a.company_id, a.type,
          COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
-  FROM scope_rows ts JOIN assets a ON ts.net >>= try_inet(a.ip)
-  WHERE ts.kind IN ('ip','cidr')
+  FROM scope_rows ts JOIN assets a
+    ON ` + normAssetDomain + ` <> ''
+   AND ` + normAssetDomain + ` = rtrim(lower(btrim(ts.domain)), '.')
+  WHERE ts.kind='exact_host'
   UNION
   SELECT a.id, a.company_id, a.type,
          COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
-  FROM scope_rows ts JOIN assets a ON (
-       lower(regexp_replace(COALESCE(a.icp,''), '[[:space:]]+', '', 'g')) = ts.value
-       OR lower(regexp_replace(COALESCE(a.app_icp,''), '[[:space:]]+', '', 'g')) = ts.value
-  )
-  WHERE ts.kind='icp'
+  ` + contextIPMatch + `
+  UNION
+  SELECT a.id, a.company_id, a.type,
+         COALESCE(a.url, a.domain, a.ip, a.app_name, a.root_domain, '') AS label
+  ` + contextICPMatch + `
 )`
 
 // task_scope→assets match predicate, reused by the count / by-type / untested queries. $1=taskID.
 const covTargetCTE = `
+context_tasks AS (
+  SELECT t.id AS task_id
+  FROM tasks t
+  WHERE t.id=$1 AND t.deleted_at IS NULL
+  UNION ALL
+  SELECT source.id
+  FROM task_relations relation
+  JOIN tasks source ON source.id=relation.source_task_id AND source.deleted_at IS NULL
+  WHERE relation.task_id=$1
+),
+` + contextDomainRowsDeclaredCTE + `,
 scope_rows AS (
   SELECT ts.*
   FROM task_scope ts
@@ -1253,7 +1298,7 @@ WHERE task_id=$1 AND source <> 'auto' AND kind IN ('ip','cidr')`, taskID)
 		return false, nil
 	}
 	rows, err := s.db.Query(`SELECT kind, COALESCE(domain,'') FROM task_scope
-WHERE task_id=$1 AND source <> 'auto' AND kind IN ('root_domain','subdomain')`, taskID)
+WHERE task_id=$1 AND source <> 'auto' AND kind IN ('root_domain','subdomain','exact_host')`, taskID)
 	if err != nil {
 		return false, err
 	}

@@ -218,8 +218,8 @@ func TestUploadSkillRejectsTraversal(t *testing.T) {
 	if rr.Code != 400 {
 		t.Fatalf("status = %d, want 400 (body %s)", rr.Code, rr.Body)
 	}
-	if msg, _ := out["error"].(string); !strings.Contains(msg, "invalid path") {
-		t.Fatalf("error = %q, want invalid path", msg)
+	if msg, _ := out["error"].(string); !strings.Contains(msg, "illegal path") {
+		t.Fatalf("error = %q, want an illegal-path error", msg)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("upload left files behind: %v", entries)
@@ -227,8 +227,8 @@ func TestUploadSkillRejectsTraversal(t *testing.T) {
 }
 
 func TestSkillNameFromFrontmatterQuoted(t *testing.T) {
-	got := skillNameFromFrontmatter([]byte("---\nname: \"日本語スキル\"\ndescription: x\n---\n"))
-	if got != "日本語スキル" {
+	got, err := skillNameFromFrontmatter([]byte("---\nname: \"日本語スキル\"\ndescription: x\n---\n"))
+	if err != nil || got != "日本語スキル" {
 		t.Fatalf("name = %q, want 日本語スキル", got)
 	}
 }
