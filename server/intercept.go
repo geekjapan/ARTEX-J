@@ -282,6 +282,21 @@ func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"pending": out})
 }
 
+// interceptPendingCount answers how many approvals interceptListPending would
+// list, for the badge of the side menu.
+func (s *Server) interceptPendingCount(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	count, err := pg.CountPendingIntercepts(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"count": count})
+}
+
 func (s *Server) interceptGetOne(w http.ResponseWriter, r *http.Request) {
 	_, p, ok := s.interceptPendingFromPath(w, r)
 	if !ok {
@@ -424,6 +439,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 	// On a target request "allowed" pins the addresses the request displayed.
 	// Every human decision records who took it and from where.
 	var granted []string
+	var grantedTaskID int64
 	var grantErr error
 	err := s.m.interceptor.DecideBeforeRelease(id, req.Decision == "allowed", s.approver(r), clientIP(r, s.trustedProxies), func(tx *sql.Tx, taskID int64, target db.InterceptTarget) error {
 		if !(req.AllowEgress && req.Decision == "allowed") || taskID <= 0 {
@@ -434,6 +450,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 			granted = nil
 			return fmt.Errorf("%s", egressGrantErrorLabel)
 		}
+		grantedTaskID = taskID
 		return nil
 	})
 	if err != nil {
@@ -448,6 +465,9 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		}
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if len(granted) > 0 && grantedTaskID > 0 {
+		s.resetTaskFrontierGate(strconv.FormatInt(grantedTaskID, 10))
 	}
 	resp := map[string]any{"ok": true}
 	if req.Decision == "allowed" && s.sandboxMode == sandbox.ModeRequired {
@@ -515,6 +535,7 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		res := batchDecideResult{ID: id, OK: true}
 		var granted []string
+		var grantedTaskID int64
 		err := s.m.interceptor.DecideBeforeRelease(id, req.Decision == "allowed", approver, addr, func(tx *sql.Tx, taskID int64, target db.InterceptTarget) error {
 			if !(req.AllowEgress && req.Decision == "allowed") || taskID <= 0 {
 				return nil
@@ -525,6 +546,7 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 				granted = nil
 				return fmt.Errorf("%s", egressGrantErrorLabel)
 			}
+			grantedTaskID = taskID
 			return nil
 		})
 		if err != nil {
@@ -532,6 +554,9 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 		} else {
 			decided++
 			res.EgressGranted = granted
+			if len(granted) > 0 && grantedTaskID > 0 {
+				s.resetTaskFrontierGate(strconv.FormatInt(grantedTaskID, 10))
+			}
 		}
 		results = append(results, res)
 	}

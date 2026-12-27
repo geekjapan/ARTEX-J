@@ -93,6 +93,8 @@ func writeTaskTemplateErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, db.ErrTaskTemplateInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, db.ErrTaskCategoryNotFound):
+		writeErr(w, http.StatusBadRequest, "task category not found or invalid")
 	case errors.Is(err, db.ErrTaskTemplateNameConflict):
 		writeErr(w, http.StatusConflict, errTaskTemplateNameConflict)
 	case errors.Is(err, db.ErrTaskTemplateNotFound):

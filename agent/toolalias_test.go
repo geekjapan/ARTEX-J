@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	actool "github.com/Autumn-27/norma/tool"
@@ -145,6 +146,44 @@ func TestAugmentToolsRegistersAliases(t *testing.T) {
 	}
 	if deferredSet["Bash"] {
 		t.Error("official Bash name must NOT be deferred")
+	}
+}
+
+// stripToolAliases removes the drift aliases AugmentTools registers from the
+// tool list and from the deferred names. Upstream's tests compare both with
+// exact lists that know nothing of the aliases.
+func stripToolAliases(tools []actool.CoreTool, def DeferredInfo) ([]actool.CoreTool, DeferredInfo) {
+	aliases := map[string]bool{}
+	var kept []actool.CoreTool
+	for _, t := range tools {
+		inner := t
+		if g, ok := t.(*guardedTool); ok {
+			inner = g.CoreTool
+		}
+		if a, ok := inner.(*aliasTool); ok {
+			aliases[a.name] = true
+			continue
+		}
+		kept = append(kept, t)
+	}
+	def.Deferred = slices.DeleteFunc(slices.Clone(def.Deferred), func(n string) bool { return aliases[n] })
+	return kept, def
+}
+
+// TestAddToolAliasesLeavesCallerArrays: the deferred names can be the augment
+// hook's own slice, so an alias must not be appended into its spare capacity.
+func TestAddToolAliasesLeavesCallerArrays(t *testing.T) {
+	bash := actool.Build(actool.Spec{Name: "Bash", Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+		return actool.Text(""), nil
+	}})
+	tools := append(make([]actool.CoreTool, 0, 8), bash)
+	deferred := append(make([]string, 0, 8), "mcp__srv__open")
+	out, extra := addToolAliases(tools, deferred)
+	if len(out) != 3 || !slices.Equal(extra, []string{"mcp__srv__open", "bash", "BASH"}) {
+		t.Fatalf("tools %d, deferred %v", len(out), extra)
+	}
+	if tools[:2][1] != nil || deferred[:2][1] != "" {
+		t.Error("the caller's arrays were written to")
 	}
 }
 
