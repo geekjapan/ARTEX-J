@@ -254,15 +254,37 @@ func (s *Server) interceptToggleRule(w http.ResponseWriter, r *http.Request) {
 
 // --- pending (ask) ---
 
-// interceptPendingDTO is a pending row plus its risk score. The embedded row
-// keeps every existing JSON field; the score is computed on read, never stored.
+// interceptPendingDTO is a pending row plus its risk score and canonical
+// effective command. The embedded row keeps every existing JSON field; derived
+// fields are computed on read, never stored.
 type interceptPendingDTO struct {
 	db.InterceptPending
-	Risk intercept.RiskReport `json:"risk"`
+	Risk             intercept.RiskReport `json:"risk"`
+	EffectiveCommand string               `json:"effective_command,omitempty"`
 }
 
 func pendingDTO(p db.InterceptPending) interceptPendingDTO {
-	return interceptPendingDTO{InterceptPending: p, Risk: intercept.ScoreRisk(p.ToolName, p.ToolInput)}
+	return interceptPendingDTO{
+		InterceptPending: p,
+		Risk:             intercept.ScoreRisk(p.ToolName, p.ToolInput),
+		EffectiveCommand: intercept.EffectiveCommand(p.ToolName, p.ToolInput),
+	}
+}
+
+type interceptApprovalRowDTO struct {
+	db.InterceptApprovalRow
+	EffectiveCommand string `json:"effective_command,omitempty"`
+}
+
+func approvalRowDTOs(rows []db.InterceptApprovalRow) []interceptApprovalRowDTO {
+	out := make([]interceptApprovalRowDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, interceptApprovalRowDTO{
+			InterceptApprovalRow: row,
+			EffectiveCommand:     intercept.EffectiveCommand(row.ToolName, row.ToolInput),
+		})
+	}
+	return out
 }
 
 func (s *Server) interceptListPending(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +352,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 		if items == nil {
 			items = []db.InterceptApprovalRow{}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "total": len(items)})
+		writeJSON(w, 200, map[string]any{"items": approvalRowDTOs(items), "total": len(items)})
 		return
 	}
 	page, size := interceptPageParams(q)
@@ -342,7 +364,7 @@ func (s *Server) interceptListTaskItems(w http.ResponseWriter, r *http.Request) 
 	if items == nil {
 		items = []db.InterceptApprovalRow{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	writeJSON(w, 200, map[string]any{"items": approvalRowDTOs(items), "total": total, "page": page, "page_size": size})
 }
 
 func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +387,7 @@ func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
 		if items == nil {
 			items = []db.InterceptApprovalRow{}
 		}
-		writeJSON(w, 200, map[string]any{"items": items, "total": len(items)})
+		writeJSON(w, 200, map[string]any{"items": approvalRowDTOs(items), "total": len(items)})
 		return
 	}
 	page, size := interceptPageParams(q)
@@ -377,7 +399,7 @@ func (s *Server) interceptHistory(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []db.InterceptApprovalRow{}
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "total": total, "page": page, "page_size": size})
+	writeJSON(w, 200, map[string]any{"items": approvalRowDTOs(items), "total": total, "page": page, "page_size": size})
 }
 
 func interceptFilterParams(q url.Values) (db.InterceptApprovalFilter, error) {
@@ -915,12 +937,16 @@ func (s *Server) interceptDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "not found")
 		return
 	}
-	// The "always allow" button label: the prefix the endpoint would allow,
-	// derived here so the UI never parses the command.
+	// The "always allow" button label and effective command: derived here with
+	// Go struct decoding so the UI never parses the command or disagrees on key case.
 	out := struct {
 		*db.InterceptDetail
 		AlwaysAllowPrefix string `json:"always_allow_prefix,omitempty"`
-	}{InterceptDetail: detail}
+		EffectiveCommand  string `json:"effective_command,omitempty"`
+	}{
+		InterceptDetail:  detail,
+		EffectiveCommand: intercept.EffectiveCommand(detail.ToolName, detail.ToolInput),
+	}
 	if detail.Status == "pending" {
 		if prefix, err := intercept.AlwaysAllowPrefix(detail.ToolName, detail.ToolInput); err == nil {
 			out.AlwaysAllowPrefix = strings.Join(prefix, " ")

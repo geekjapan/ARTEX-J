@@ -41,7 +41,7 @@ const (
 	warnSSProjectMetaFmt      = "Could not retrieve details for project %s: %v"
 	warnSSCompanyCreateFmt    = "Could not create company %s: %v"
 	warnSSUnknownAssetPrefix  = "Skipped unknown asset type: "
-	errSSFetchFmt             = "Failed to fetch asset %s(%s): %v"
+	errSSFetchFmt             = "Failed to fetch asset %s(%s) after %d entries: %v"
 	warnSSTruncatedFmt        = "%s(%s) was truncated at the %d record limit"
 	errSSParseSubdomainPrefix = "Failed to parse the subdomain response: "
 	errSSParseAppPrefix       = "Failed to parse the app response: "
@@ -362,8 +362,9 @@ func (s *Server) syncSSRun(w http.ResponseWriter, r *http.Request) {
 			}
 			items, truncated, ferr := s.ssPageAll(ctx, cl, ssType, filter, pageSize)
 			if ferr != nil {
-				errs = append(errs, fmt.Sprintf(trMsg(errSSFetchFmt), at, target, ferr))
-				continue
+				// The pages before the failed one are complete: store them, so a
+				// large project does not have to arrive in one piece.
+				errs = append(errs, fmt.Sprintf(trMsg(errSSFetchFmt), at, target, len(items), ferr))
 			}
 			if truncated {
 				warnings = append(warnings, fmt.Sprintf(warnSSTruncatedFmt, at, target, syncMaxPerType))
@@ -414,7 +415,8 @@ func (s *Server) ssProjectMeta(ctx context.Context, cl *mcphttp.Client, projectI
 
 // ssPageAll pages through list_assets for one asset_type + filter until a short/empty
 // page or the protection cap. The {list:[...]} envelope has no total, so we stop when
-// a page returns fewer than pageSize items.
+// a page returns fewer than pageSize items. When a page fails, items still holds the
+// ones from the pages before it.
 func (s *Server) ssPageAll(ctx context.Context, cl *mcphttp.Client, ssType string, filter map[string]any, pageSize int) (items []json.RawMessage, truncated bool, err error) {
 	for page := 1; ; page++ {
 		args := map[string]any{"asset_type": ssType, "pageIndex": page, "pageSize": pageSize}

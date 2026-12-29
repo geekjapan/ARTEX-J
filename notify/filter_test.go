@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseFilterMalformedFallsBackToMatchAll(t *testing.T) {
+	t.Parallel()
 	// Malformed JSON, empty input, fields of the wrong type — all must degrade to
 	// a zero-value Filter, i.e. "no filtering". This invariant is where "rather
 	// over-push than miss" lands: if this ever changes to erroring or partial
@@ -38,6 +39,7 @@ func TestParseFilterMalformedFallsBackToMatchAll(t *testing.T) {
 }
 
 func TestMatchSeverityThreshold(t *testing.T) {
+	t.Parallel()
 	ev := func(sev string) Snapshot {
 		return Snapshot{Kind: EventFindingCreated, Severity: sev}
 	}
@@ -69,6 +71,7 @@ func TestMatchSeverityThreshold(t *testing.T) {
 }
 
 func TestMatchScopeRestrictions(t *testing.T) {
+	t.Parallel()
 	ev := Snapshot{
 		Kind:      EventFindingCreated,
 		Severity:  "high",
@@ -100,6 +103,7 @@ func TestMatchScopeRestrictions(t *testing.T) {
 }
 
 func TestMatchVulnClassKeywords(t *testing.T) {
+	t.Parallel()
 	ev := func(class string) Snapshot {
 		return Snapshot{Kind: EventFindingCreated, Severity: "high", VulnClass: class}
 	}
@@ -136,6 +140,7 @@ func TestMatchVulnClassKeywords(t *testing.T) {
 }
 
 func TestMatchStatusChangeRequiresOptIn(t *testing.T) {
+	t.Parallel()
 	ev := Snapshot{Kind: EventFindingStatusChanged, Severity: "critical", FromStatus: "pending", ToStatus: "fixed"}
 	// Default off: what most people mean by "push vulnerabilities" is discovering
 	// new vulnerabilities, not a running log of status changes.
@@ -153,6 +158,7 @@ func TestMatchStatusChangeRequiresOptIn(t *testing.T) {
 }
 
 func TestFilterValidate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		filter  Filter
