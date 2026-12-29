@@ -64,7 +64,7 @@ func TestSyncScopeSentryFormattedLocalized(t *testing.T) {
 		t.Fatalf("company name was not substituted: %q", company)
 	}
 
-	fetch := fmt.Sprintf(errSSFetchFmt, "subdomain", "t1", errors.New("boom"))
+	fetch := fmt.Sprintf(errSSFetchFmt, "subdomain", "t1", 3, errors.New("boom"))
 	assertEnglishMessage(t, "errSSFetchFmt", fetch)
 	if !strings.Contains(fetch, "subdomain") || !strings.Contains(fetch, "t1") {
 		t.Fatalf("asset type or target was not substituted: %q", fetch)

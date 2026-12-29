@@ -73,6 +73,7 @@ func capturePost(t *testing.T, respBody string, assert func(t *testing.T, body m
 }
 
 func TestDingTalkSendsActionCardWhenLinkPresent(t *testing.T) {
+	t.Parallel()
 	srv := capturePost(t, `{"errcode":0,"errmsg":"ok"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["msgtype"] != "actionCard" {
 			t.Fatalf("with a backlink it should send actionCard, got %v", body["msgtype"])
@@ -88,6 +89,7 @@ func TestDingTalkSendsActionCardWhenLinkPresent(t *testing.T) {
 }
 
 func TestDingTalkFallsBackToMarkdownForBatch(t *testing.T) {
+	t.Parallel()
 	srv := capturePost(t, `{"errcode":0,"errmsg":"ok"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["msgtype"] != "markdown" {
 			t.Fatalf("a batch message should send markdown, got %v", body["msgtype"])
@@ -106,6 +108,7 @@ func TestDingTalkFallsBackToMarkdownForBatch(t *testing.T) {
 // judgment. Not checking errcode would record failed deliveries as successful —
 // a shared pitfall of the domestic IM platforms.
 func TestDingTalkBusinessErrorIsPermanent(t *testing.T) {
+	t.Parallel()
 	srv := capturePost(t, `{"errcode":310000,"errmsg":"keywords not in content"}`, nil)
 	_, err := (dingTalkChannel{}).Send(context.Background(), map[string]any{"webhook": srv.URL}, singleMsg())
 	if err == nil {
@@ -120,6 +123,7 @@ func TestDingTalkBusinessErrorIsPermanent(t *testing.T) {
 }
 
 func TestWeComTruncatesCJKWithinByteLimit(t *testing.T) {
+	t.Parallel()
 	var contentLen int
 	srv := capturePost(t, `{"errcode":0,"errmsg":"ok"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		md, _ := body["markdown"].(map[string]any)
@@ -143,6 +147,7 @@ func TestWeComTruncatesCJKWithinByteLimit(t *testing.T) {
 }
 
 func TestWeComRateLimitIsRetryableButKeyErrorIsPermanent(t *testing.T) {
+	t.Parallel()
 	limited := capturePost(t, `{"errcode":45009,"errmsg":"api freq out of limit"}`, nil)
 	_, err := (weComChannel{}).Send(context.Background(), map[string]any{"webhook": limited.URL}, singleMsg())
 	if err == nil || IsPermanent(err) {
@@ -157,6 +162,7 @@ func TestWeComRateLimitIsRetryableButKeyErrorIsPermanent(t *testing.T) {
 }
 
 func TestFeishuCardStructureAndSign(t *testing.T) {
+	t.Parallel()
 	const secret = "SECtest123"
 	srv := capturePost(t, `{"code":0,"msg":"success"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["msg_type"] != "interactive" {
@@ -200,6 +206,7 @@ func TestFeishuCardStructureAndSign(t *testing.T) {
 }
 
 func TestFeishuWithoutSecretOmitsSign(t *testing.T) {
+	t.Parallel()
 	srv := capturePost(t, `{"code":0,"msg":"success"}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		if body["sign"] != nil || body["timestamp"] != nil {
 			t.Fatalf("signing params must not be present when no secret is configured: %v", body)
@@ -211,6 +218,7 @@ func TestFeishuWithoutSecretOmitsSign(t *testing.T) {
 }
 
 func TestTelegramEscapesHTMLInUntrustedContent(t *testing.T) {
+	t.Parallel()
 	var text string
 	srv := capturePost(t, `{"ok":true}`, func(t *testing.T, body map[string]any, _ *http.Request) {
 		text, _ = body["text"].(string)
@@ -241,6 +249,7 @@ func TestTelegramEscapesHTMLInUntrustedContent(t *testing.T) {
 }
 
 func TestTelegramErrorClassification(t *testing.T) {
+	t.Parallel()
 	rateLimited := capturePost(t, `{"ok":false,"error_code":429,"description":"Too Many Requests"}`, nil)
 	_, err := (telegramChannel{}).Send(context.Background(),
 		map[string]any{"bot_token": "tok", "chat_id": "1", "base_url": rateLimited.URL}, singleMsg())
@@ -257,6 +266,7 @@ func TestTelegramErrorClassification(t *testing.T) {
 }
 
 func TestWebhookDefaultTemplateProducesValidJSON(t *testing.T) {
+	t.Parallel()
 	// This case is the whole point of the default template: when the title
 	// contains quotes and newlines, any naive `"title": "{{.Title}}"` produces
 	// invalid JSON. {{json .}} does not.
@@ -284,6 +294,7 @@ func TestWebhookDefaultTemplateProducesValidJSON(t *testing.T) {
 }
 
 func TestWebhookCustomTemplateAndHeaders(t *testing.T) {
+	t.Parallel()
 	srv := capturePost(t, `{"ok":true}`, func(t *testing.T, body map[string]any, r *http.Request) {
 		if r.Header.Get("X-Token") != "s3cret" {
 			t.Errorf("custom header lost: %v", r.Header)
@@ -306,6 +317,7 @@ func TestWebhookCustomTemplateAndHeaders(t *testing.T) {
 }
 
 func TestWebhookRejectsNonJSONRenderResult(t *testing.T) {
+	t.Parallel()
 	cfg := map[string]any{"url": "https://example.com/hook", "body_template": `not json at all`}
 	_, err := (webhookChannel{}).Send(context.Background(), cfg, singleMsg())
 	if err == nil || !IsPermanent(err) {
@@ -314,6 +326,7 @@ func TestWebhookRejectsNonJSONRenderResult(t *testing.T) {
 }
 
 func TestWebhookValidateCatchesBadConfigEarly(t *testing.T) {
+	t.Parallel()
 	bad := []map[string]any{
 		{},
 		{"url": "file:///etc/passwd"},
@@ -328,6 +341,7 @@ func TestWebhookValidateCatchesBadConfigEarly(t *testing.T) {
 }
 
 func TestEmailMessageIsWellFormed(t *testing.T) {
+	t.Parallel()
 	msg, err := buildEmailMessage("artex@example.com", []string{"a@example.com", "b@example.com"}, singleMsg())
 	if err != nil {
 		t.Fatalf("failed to build the email: %v", err)
@@ -377,6 +391,7 @@ func TestEmailMessageIsWellFormed(t *testing.T) {
 // escape & < > (otherwise tags can be injected), and attribute positions must
 // also escape quotes (otherwise an href can be closed).
 func TestEmailEscapesStructuralInjection(t *testing.T) {
+	t.Parallel()
 	m := Message{
 		Items: []Item{{
 			Severity:  "high",
@@ -418,6 +433,7 @@ func mustExtractHeader(t *testing.T, msg, name string) string {
 }
 
 func TestChannelValidateReportsMissingFields(t *testing.T) {
+	t.Parallel()
 	// Validation errors are shown directly to the configurator; they must say
 	// what is missing, not a vague "invalid config".
 	cases := []struct {
@@ -457,6 +473,7 @@ func TestChannelValidateReportsMissingFields(t *testing.T) {
 // would drop every push into failed after the first attempt — and greylisting
 // is exactly where automatic retry should shine.
 func TestEmailSMTPErrorClassification(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		reply     string
 		permanent bool
@@ -502,6 +519,7 @@ func TestEmailSMTPErrorClassification(t *testing.T) {
 }
 
 func TestRegistryCoversAllKinds(t *testing.T) {
+	t.Parallel()
 	// All nine channels are required — a missing one would silently vanish from
 	// the UI dropdown.
 	want := []string{KindDingTalk, KindEmail, KindFeishu, KindLine, KindSlack, KindTeams, KindTelegram, KindWebhook, KindWeCom}
@@ -523,6 +541,7 @@ func TestRegistryCoversAllKinds(t *testing.T) {
 }
 
 func TestPermanentErrorUnwrap(t *testing.T) {
+	t.Parallel()
 	base := &permanentSentinel{}
 	err := Permanent(base)
 	if !IsPermanent(err) {
@@ -544,6 +563,7 @@ type permanentSentinel struct{}
 func (*permanentSentinel) Error() string { return "sentinel" }
 
 func TestTelegramKeepsUntrustedFieldsOnOneLine(t *testing.T) {
+	t.Parallel()
 	single := Message{Items: []Item{{
 		Severity:  "high",
 		Name:      "title",

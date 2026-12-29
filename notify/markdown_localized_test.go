@@ -41,10 +41,16 @@ func TestWriteItemLabelsLocalized(t *testing.T) {
 		"**Type**: SQLi",
 		"**Assets**: a.example.com",
 		"**Summary**: SQL injection via q param",
-		"[View details](https://platform.example/finding/1)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("TestWriteItemLabelsLocalized: unexpected result (%q, %s)", want, got)
 		}
+	}
+
+	// The detail link is the footer of a single message, not part of the item.
+	body, _ := markdownBody(Message{Items: []Item{it}}, 0)
+	assertEnglish(t, "markdownBody(single)", body)
+	if want := "[View details](https://platform.example/finding/1)"; !strings.Contains(body, want) {
+		t.Errorf("TestWriteItemLabelsLocalized: unexpected result (%q, %s)", want, body)
 	}
 }
